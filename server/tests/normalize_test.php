@@ -1002,6 +1002,54 @@ check(
     normalizeFileBaseName('Movie Scene 720p'),
     'Movie Scene'
 );
+// Release stamp after the scene number: date, frame size, HD, quality. With
+// a store name in the cast slot dropCastJunkTail already swept it; without
+// one it used to survive ("Scene_3 2015 02 23 1280x720 HD").
+check(
+    'cast-less scene drops the date + frame-size stamp',
+    normalizeFileBaseName('Faux.Movie.Scene.03.2015.02.23.1280x720.HD.720p'),
+    'Faux Movie - Scene_3'
+);
+check(
+    '... in respect mode too',
+    normalizeFileBaseName('Faux.Movie.Scene.03.2015.02.23.1280x720.HD.720p', true),
+    'Faux Movie - Scene_3'
+);
+check(
+    'a cast the store does not know keeps its name and loses the stamp',
+    normalizeFileBaseName('Faux.Movie.Scene.02.Jane.Fauxheart.2015.02.23.1920x1080.FHD.1080p'),
+    'Faux Movie - Scene_2 - Jane Fauxheart'
+);
+check(
+    'a file already renamed with the stamp is cleaned on the next scan',
+    normalizeFileBaseName('Faux Movie - Scene_3 2015 02 23 1280x720 HD'),
+    'Faux Movie - Scene_3'
+);
+check(
+    'a frame size ends the name without a scene number too',
+    trimReleaseJunk('Faux Movie 1280x720 HD'),
+    'Faux Movie'
+);
+check(
+    'a date alone after the scene number is dropped',
+    trimReleaseJunk('Faux Movie Scene 03 2015 02 23'),
+    'Faux Movie Scene 03'
+);
+check(
+    'a clip named by its date keeps it (no scene number)',
+    trimReleaseJunk('Faux Clip 2015 02 23'),
+    'Faux Clip 2015 02 23'
+);
+check(
+    'digits that are not a date stay (month 13)',
+    trimReleaseJunk('Faux Movie Scene 03 2015 13 23'),
+    'Faux Movie Scene 03 2015 13 23'
+);
+check(
+    'a four-digit number after "Scene" is a year, not a scene number',
+    trimReleaseJunk('Crime Scene 1999 05 06'),
+    'Crime Scene 1999 05 06'
+);
 check(
     'glued detach then desquash end to end',
     castDesquash(normalizeFileBaseName('Movie.Scene_2JaneFauxheart'), $vocab),

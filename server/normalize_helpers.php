@@ -476,8 +476,20 @@ if (!function_exists('trimReleaseJunk')) {
         // (e.g. "XXX Adventures", "Adventures in XXX") are preserved when no
         // quality marker follows.
         $name = preg_replace(
-            '/(?:\s*\bXXX\b\s+)?\b(?:2160p|4k|1080p|720p|480p|360p|DVDRip|h264|x264|WEBRip|MP4|xvid)\b.*/i',
+            '/(?:\s*\bXXX\b\s+)?\b(?:2160p|4k|1080p|720p|480p|360p|DVDRip|h264|x264|WEBRip|MP4|xvid|\d{3,4}x\d{3,4})\b.*/i',
             '',
+            $name
+        );
+        // A frame size ("1280x720", in the list above) usually trails the
+        // release date: "Scene.03.2015.02.23.1280x720.HD.720p". With a store
+        // name in the cast slot dropCastJunkTail sweeps the date away, but a
+        // cast-less scene (or one whose names the store doesn't know) kept
+        // "Scene_3 2015 02 23". A full date ending the name after a scene
+        // number is never a cast, so it goes here — only there: a clip named
+        // by its date alone keeps it.
+        $name = preg_replace(
+            '/(\bScene[\s_]*\d{1,3}\b.*?)[\s\-]+(?:19|20)\d\d[\s.\-](?:0[1-9]|1[0-2])[\s.\-](?:0[1-9]|[12]\d|3[01])\s*$/i',
+            '$1',
             $name
         );
         // Bare trailing resolution numbers ("..._1080", "... 720") are junk
