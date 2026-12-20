@@ -65,6 +65,21 @@ try {
         exit();
     }
 
+    // proposeVolume01 (Process Directory): an unnumbered title with numbered
+    // volumes in this folder or in the catalog is proposed as "# 01". The
+    // catalog is a bonus — without the database the folder alone decides.
+    if (!empty($data['proposeVolume01'])) {
+        $catalogTitles = [];
+        try {
+            require_once __DIR__ . '/title_presence.php';
+            require __DIR__ . '/db_connect.php';
+            $catalogTitles = loadAllTitles($db, $table);
+        } catch (Throwable $e) {
+            error_log('checkFileNamesToNormalize: catalog titles unavailable: ' . $e->getMessage());
+        }
+        $normalizedFiles = moviedb_propose_volume_01($normalizedFiles, $catalogTitles);
+    }
+
     // Set appropriate headers for JSON response
     header('Cache-Control: no-cache, must-revalidate');
     header('Expires: Mon, 26 Jul 1997 05:00:00 GMT');

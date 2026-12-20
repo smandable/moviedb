@@ -82,6 +82,30 @@ describe('FileService', () => {
       req.flush({ files: [] });
     });
 
+    it('asks the scan to propose "# 01" only when told to', () => {
+      service.checkFileNamesToNormalize('/staging', false, false, true).subscribe();
+      const req = httpMock.expectOne(`${baseUrl}checkFileNamesToNormalize.php`);
+      expect(req.request.body).toEqual({ directory: '/staging', proposeVolume01: true });
+      req.flush({ files: [] });
+    });
+
+    it('echoes a proposed "# 01" title to the preview, and nothing otherwise', () => {
+      service.normalizeName('faux movie', true, false, 'Faux Movie').subscribe();
+      const withTitle = httpMock.expectOne(`${baseUrl}normalizeName.php`);
+      expect(withTitle.request.body).toEqual({
+        name: 'faux movie',
+        respectUserCasing: true,
+        keepCastDots: false,
+        volume01Title: 'Faux Movie',
+      });
+      withTitle.flush({ normalized: 'Faux Movie # 01' });
+
+      service.normalizeName('faux movie', true).subscribe();
+      const without = httpMock.expectOne(`${baseUrl}normalizeName.php`);
+      expect(without.request.body).toEqual({ name: 'faux movie', respectUserCasing: true, keepCastDots: false });
+      without.flush({ normalized: 'Faux Movie' });
+    });
+
     it('should handle HTTP errors via catchError', () => {
       let capturedMessage = '';
       service.checkFileNamesToNormalize('/bad').subscribe({

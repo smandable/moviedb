@@ -333,6 +333,155 @@ if (!function_exists('moviedb_scan_names_to_normalize')) {
     }
 }
 
+if (!function_exists('moviedb_volume_parts')) {
+    /**
+     * A base name or catalog title split around its volume number:
+     * [base title, number or null, has a subtitle/cast after the number].
+     * Scene/CD/Bonus suffixes are dropped first, and only the strict
+     * " # NN" form with an empty or " - "-led tail counts — the same shape
+     * processFilesForDB.php and the consolidation treat as a volume.
+     */
+    function moviedb_volume_parts(string $name): array
+    {
+        $title = trim(stripTitleVariantSuffixes($name));
+        if (preg_match('/^(.*?)\s+#\s+(\d+)(?:\s+-\s+(.*))?$/', $title, $m)) {
+            return [trim($m[1]), (int) $m[2], isset($m[3]) && trim($m[3]) !== ''];
+        }
+        return [$title, null, false];
+    }
+}
+
+if (!function_exists('moviedb_insert_volume_01')) {
+    /**
+     * "Title" → "Title # 01", ahead of any Scene/CD/Bonus suffix ("Title -
+     * Scene_2 - Jane" → "Title # 01 - Scene_2 - Jane") — where
+     * processFilesForDB.php's renameSessionFilesAddMissing01 puts it. A
+     * name that already carries a "#" number, in any spelling, is returned
+     * as it is.
+     */
+    function moviedb_insert_volume_01(string $base): string
+    {
+        $title = stripTitleVariantSuffixes($base);
+        $suffix = (string) substr($base, strlen($title));
+        $title = rtrim($title);
+        if ($title === '' || preg_match('/#\s*\d/', $title)) {
+            return $base;
+        }
+        return $title . ' # 01' . $suffix;
+    }
+}
+
+if (!function_exists('moviedb_propose_volume_01')) {
+    /**
+     * An unnumbered title is volume 1 once the series has numbered volumes
+     * (the app's convention — processFilesForDB.php renames the file at
+     * Update Database, but only when the CATALOG already holds a numbered
+     * volume). This makes the rename modal propose it up front: for every
+     * scanned row whose normalized title carries no number, when another
+     * scanned file or a catalog title is a numbered volume of the same
+     * title (case-insensitively, like the catalog's collation).
+     *
+     * Left alone:
+     *   - a title whose only volume 1 has a subtitle ("Title # 01 -
+     *     Honeymoon" with no bare "Title # 01"): that is a work of its own
+     *     and does not make "Title" volume 1 (Sean, 2026-08-09);
+     *   - a row whose "# 01" name another file in its folder has or is
+     *     about to get. That row says so instead: `volume01Name` (the name
+     *     it would have got) and `volume01TakenBy` (the on-disk name of the
+     *     file that holds or is getting it), which the modal shows.
+     *
+     * A proposed row carries `volume01Title`, the unnumbered title the
+     * proposal was made for; the modal echoes it to normalizeName.php so
+     * the number survives a live preview (moviedb_apply_volume_01).
+     *
+     * Staging scans only: the caller opts in. In the library an unnumbered
+     * file beside a "# 01" of the same name can be a different movie.
+     *
+     * @param array[]  $rows          moviedb_scan_names_to_normalize() rows
+     * @param string[] $catalogTitles every title of the active catalog table
+     */
+    function moviedb_propose_volume_01(array $rows, array $catalogTitles = []): array
+    {
+        // lower(base title) => which volumes are known
+        $known = [];
+        $names = array_merge(array_column($rows, 'fileNameNoExtension'), $catalogTitles);
+        foreach ($names as $name) {
+            [$base, $number, $subtitled] = moviedb_volume_parts((string) $name);
+            if ($number === null || $base === '') {
+                continue;
+            }
+            $key = mb_strtolower($base, 'UTF-8');
+            $known[$key] = $known[$key] ?? ['bare01' => false, 'subtitled01' => false];
+            if ($number === 1) {
+                $known[$key][$subtitled ? 'subtitled01' : 'bare01'] = true;
+            }
+        }
+        if (!$known) {
+            return $rows;
+        }
+
+        // Names in use per folder — what is on disk now and what each file
+        // is about to be called — each mapped to the on-disk name of the
+        // file that has or gets it.
+        $fullName = fn(string $base, string $ext) => mb_strtolower($base . ($ext !== '' ? '.' . $ext : ''), 'UTF-8');
+        $taken = [];
+        foreach ($rows as $row) {
+            $taken[$row['path']][mb_strtolower($row['originalFileName'], 'UTF-8')] = $row['originalFileName'];
+            $taken[$row['path']][$fullName($row['fileNameNoExtension'], $row['fileExtension'])] = $row['originalFileName'];
+        }
+
+        foreach ($rows as &$row) {
+            [$base, $number] = moviedb_volume_parts($row['fileNameNoExtension']);
+            if ($number !== null || $base === '') {
+                continue;
+            }
+            $series = $known[mb_strtolower($base, 'UTF-8')] ?? null;
+            if ($series === null || ($series['subtitled01'] && !$series['bare01'])) {
+                continue;
+            }
+            $newBase = moviedb_insert_volume_01($row['fileNameNoExtension']);
+            if ($newBase === $row['fileNameNoExtension']) {
+                continue;
+            }
+            $newName = $newBase . ($row['fileExtension'] !== '' ? '.' . $row['fileExtension'] : '');
+            $key = $fullName($newBase, $row['fileExtension']);
+            if (isset($taken[$row['path']][$key])) {
+                $row['volume01Name'] = $newName;
+                $row['volume01TakenBy'] = $taken[$row['path']][$key];
+                continue;
+            }
+            $taken[$row['path']][$key] = $row['originalFileName'];
+
+            $row['fileNameNoExtension'] = $newBase;
+            $row['newFileName'] = $newName;
+            $row['needsNormalization'] = true;
+            $row['status'] = 'Needs Renaming';
+            $row['volume01Title'] = $base;
+        }
+        unset($row);
+
+        return $rows;
+    }
+}
+
+if (!function_exists('moviedb_apply_volume_01')) {
+    /**
+     * The live-preview half of moviedb_propose_volume_01: number a
+     * normalized name while its title is still the one the scan proposed
+     * "# 01" for. Editing the title to anything else (or typing a number)
+     * takes the name out of the proposal.
+     */
+    function moviedb_apply_volume_01(string $normalized, string $volume01Title): string
+    {
+        [$base, $number] = moviedb_volume_parts($normalized);
+        if ($number !== null || $volume01Title === ''
+            || mb_strtolower($base, 'UTF-8') !== mb_strtolower(trim($volume01Title), 'UTF-8')) {
+            return $normalized;
+        }
+        return moviedb_insert_volume_01($normalized);
+    }
+}
+
 if (!function_exists('protectAbbreviationDots')) {
     /**
      * Periods that belong to the title rather than separate its words (Sean,

@@ -68,7 +68,8 @@ describe('UpdateDbComponent', () => {
       component.directory = '/test';
       component.processDirectory();
 
-      expect(fileService.checkFileNamesToNormalize).toHaveBeenCalledWith('/test');
+      // a staging scan: asks the server to propose "# 01" for unnumbered volumes
+      expect(fileService.checkFileNamesToNormalize).toHaveBeenCalledWith('/test', false, false, true);
       expect(component.totalItems).toBe(1);
       expect(component.isScanning).toBe(false);
       expect(component.openFilesModal).toHaveBeenCalledWith(mockFiles);

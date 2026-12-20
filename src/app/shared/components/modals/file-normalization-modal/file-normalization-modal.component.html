@@ -106,6 +106,9 @@
                 File name too long — over the {{ maxFileNameLength }}-character
                 limit by {{ newNameLength(file) - maxFileNameLength }}.
               </div>
+              <div *ngIf="volume01Note(file) as note" class="text-warning-emphasis small volume01-note">
+                {{ note }}
+              </div>
               <div *ngIf="file.renameError" class="text-danger small">
                 {{ file.renameError }}
               </div>
@@ -234,6 +237,9 @@
               >
                 File name too long — over the {{ maxFileNameLength }}-character
                 limit by {{ newNameLength(file) - maxFileNameLength }}.
+              </div>
+              <div *ngIf="volume01Note(file) as note" class="text-warning-emphasis small volume01-note">
+                {{ note }}
               </div>
               <div *ngIf="file.renameError" class="text-danger small">
                 {{ file.renameError }}

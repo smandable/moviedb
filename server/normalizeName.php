@@ -24,4 +24,13 @@ if (function_exists('mb_substr') && mb_strlen($name) > 1000) {
     $name = mb_substr($name, 0, 1000);
 }
 
-echo json_encode(['normalized' => normalizeFileBaseName($name, $respectUserCasing, $keepCastDots)]);
+$normalized = normalizeFileBaseName($name, $respectUserCasing, $keepCastDots);
+
+// The scan proposed "# 01" for this row (moviedb_propose_volume_01): keep
+// the number through the preview while the title is still that one.
+$volume01Title = is_array($input) && is_string($input['volume01Title'] ?? null) ? $input['volume01Title'] : '';
+if ($volume01Title !== '') {
+    $normalized = moviedb_apply_volume_01($normalized, $volume01Title);
+}
+
+echo json_encode(['normalized' => $normalized]);

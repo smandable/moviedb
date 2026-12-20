@@ -1393,5 +1393,71 @@ check('a base-title override still applies under a subtitle',
 check('abbreviation periods survive respect mode', normalizeFileBaseName('Mr. Lonelyheart # 13 - Scene_1 - Jane Doe', true), 'Mr. Lonelyheart # 13 - Scene_1 - Jane Doe');
 check('invalid UTF-8 passes protectAbbreviationDots untouched', protectAbbreviationDots("Amat\xF6r Mr. X"), "Amat\xF6r Mr. X");
 
+echo "\nproposing \"# 01\" for an unnumbered title with numbered volumes:\n";
+$row = fn(string $base, string $dir = '/staging') => [
+    'path' => $dir,
+    'originalFileName' => $base . '.mp4',
+    'newFileName' => '',
+    'fileExtension' => 'mp4',
+    'fileNameNoExtension' => $base,
+    'needsNormalization' => false,
+    'status' => '',
+];
+$proposed = fn(array $rows, array $catalog = []) => array_column(moviedb_propose_volume_01($rows, $catalog), 'fileNameNoExtension');
+
+check('a numbered volume in the folder makes the unnumbered file # 01',
+    $proposed([$row('Faux Movie'), $row('Faux Movie # 02')]),
+    ['Faux Movie # 01', 'Faux Movie # 02']);
+check('a numbered volume in the catalog does too',
+    $proposed([$row('Faux Movie')], ['faux movie # 03']),
+    ['Faux Movie # 01']);
+check('no numbered volume anywhere: left alone',
+    $proposed([$row('Faux Movie'), $row('Other Movie # 02')], ['Faux Movies # 02']),
+    ['Faux Movie', 'Other Movie # 02']);
+check('the number goes ahead of the scene and cast',
+    $proposed([$row('Faux Movie - Scene_1'), $row('Faux Movie - Scene_2 - Jane Fauxheart'), $row('Faux Movie # 02 - Scene_1')]),
+    ['Faux Movie # 01 - Scene_1', 'Faux Movie # 01 - Scene_2 - Jane Fauxheart', 'Faux Movie # 02 - Scene_1']);
+check('a subtitled volume 1 alone does not make the title volume 1',
+    $proposed([$row('Faux Movie')], ['Faux Movie # 01 - Honeymoon', 'Faux Movie # 02']),
+    ['Faux Movie']);
+check('... but a bare # 01 beside it does',
+    $proposed([$row('Faux Movie')], ['Faux Movie # 01 - Honeymoon', 'Faux Movie # 01']),
+    ['Faux Movie # 01']);
+check('a # 01 name already in the folder is never proposed twice',
+    $proposed([$row('Faux Movie'), $row('Faux Movie # 01'), $row('Faux Movie # 02')]),
+    ['Faux Movie', 'Faux Movie # 01', 'Faux Movie # 02']);
+$blocked = moviedb_propose_volume_01([$row('Faux Movie'), $row('Faux Movie # 01'), $row('Faux Movie # 02')])[0];
+check('... and the skipped row names the file that has it',
+    [$blocked['volume01Name'] ?? null, $blocked['volume01TakenBy'] ?? null, $blocked['needsNormalization']],
+    ['Faux Movie # 01.mp4', 'Faux Movie # 01.mp4', false]);
+$pending = $row('Faux Movie # 01');
+$pending['originalFileName'] = 'faux.movie.1.mp4';
+$blocked = moviedb_propose_volume_01([$row('Faux Movie'), $pending])[0];
+check('... by its on-disk name when it is only about to get it',
+    [$blocked['volume01Name'] ?? null, $blocked['volume01TakenBy'] ?? null],
+    ['Faux Movie # 01.mp4', 'faux.movie.1.mp4']);
+check('a proposed row carries no taken-by note',
+    isset(moviedb_propose_volume_01([$row('Faux Movie'), $row('Faux Movie # 02')])[0]['volume01TakenBy']),
+    false);
+$one = moviedb_propose_volume_01([$row('Faux Movie'), $row('Faux Movie # 02')])[0];
+check('a proposed row is marked for renaming and carries its title',
+    [$one['newFileName'], $one['needsNormalization'], $one['status'], $one['volume01Title']],
+    ['Faux Movie # 01.mp4', true, 'Needs Renaming', 'Faux Movie']);
+check('an untouched row carries no volume01Title',
+    isset(moviedb_propose_volume_01([$row('Faux Movie'), $row('Faux Movie # 02')])[1]['volume01Title']),
+    false);
+check('the live preview keeps the number while the title is the proposed one',
+    moviedb_apply_volume_01('Faux Movie - Scene_1 - Jane Fauxheart', 'faux movie'),
+    'Faux Movie # 01 - Scene_1 - Jane Fauxheart');
+check('... and drops out once the title is edited',
+    moviedb_apply_volume_01('Faux Movies - Scene_1', 'Faux Movie'),
+    'Faux Movies - Scene_1');
+check('... or a number is typed',
+    moviedb_apply_volume_01('Faux Movie # 04 - Scene_1', 'Faux Movie'),
+    'Faux Movie # 04 - Scene_1');
+check('a glued "#3" is never numbered again',
+    moviedb_insert_volume_01('Faux Movie #3'),
+    'Faux Movie #3');
+
 echo "\n$checks checks, $failures failure(s)\n";
 exit($failures === 0 ? 0 : 1);

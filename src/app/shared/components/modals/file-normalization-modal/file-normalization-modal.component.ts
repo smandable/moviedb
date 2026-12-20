@@ -295,7 +295,14 @@ export class FileNormalizationModalComponent implements OnInit, OnDestroy {
     const workingBase = (file.workingBaseName ?? originalBase).trim();
 
     this.fileService
-      .normalizeName(workingBase, !!file.userEdited, this.castDotsTyped.has(file))
+      .normalizeName(
+        workingBase,
+        !!file.userEdited,
+        this.castDotsTyped.has(file),
+        // The scan proposed "# 01" for this title: without this an edit
+        // (typing a cast, say) would preview the name without its number.
+        ...(file.volume01Title ? [file.volume01Title] : []),
+      )
       .subscribe({
       next: ({ normalized }) => {
         // Ignore stale responses if the user kept typing.
@@ -403,6 +410,20 @@ export class FileNormalizationModalComponent implements OnInit, OnDestroy {
    */
   newNameLength(file: NormalizedFile): number {
     return file.newFileName ? UTF8.encode(file.newFileName).length : 0;
+  }
+
+  /**
+   * Why an unnumbered title with numbered volumes was NOT offered "# 01":
+   * the scan found that name taken. Says which file has it — on disk
+   * already, or about to be renamed to it. '' when there is nothing to say.
+   */
+  volume01Note(file: NormalizedFile): string {
+    if (!file.volume01Name || !file.volume01TakenBy) {
+      return '';
+    }
+    return file.volume01TakenBy.toLowerCase() === file.volume01Name.toLowerCase()
+      ? `Not numbered # 01: “${file.volume01Name}” is already in this folder.`
+      : `Not numbered # 01: “${file.volume01TakenBy}” is being renamed to “${file.volume01Name}”.`;
   }
 
   onNameFocus(file: NormalizedFile): void {
@@ -1014,6 +1035,9 @@ export class FileNormalizationModalComponent implements OnInit, OnDestroy {
         file.needsNormalization = false;
         file.userEdited = false;
         file.renameError = undefined;
+        // The scan's "# 01 is taken" note described the old name.
+        file.volume01Name = undefined;
+        file.volume01TakenBy = undefined;
         if (result.movedTo) {
           // Needs-cast staging: the server moved the renamed file up a
           // level, so any later rename of this row must target its new home.

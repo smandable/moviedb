@@ -21,6 +21,19 @@ export interface NormalizedFile {
   workingBaseName?: string;
   userEdited?: boolean;
   renameError?: string;
+  /**
+   * Set by the scan when it proposed "# 01" for this file: the unnumbered
+   * title the proposal was made for. Echoed to normalizeName so the number
+   * survives a live preview.
+   */
+  volume01Title?: string;
+  /**
+   * Set instead when the scan would have proposed "# 01" but that name is
+   * taken: the name, and the on-disk name of the file that has it or is
+   * about to get it.
+   */
+  volume01Name?: string;
+  volume01TakenBy?: string;
 }
 
 export interface RenameResult {
@@ -110,18 +123,23 @@ export class FileService {
    *   library folders, which also hold scripts and notes.
    * @param recursive Walk subfolders too (never duplicates/ or needs-cast/);
    *   each file's `path` is then its own folder.
+   * @param proposeVolume01 Propose "# 01" for an unnumbered title that has
+   *   numbered volumes in the folder or the catalog — staging batches only
+   *   (Process Directory); in the library the same name can be another movie.
    * @returns An observable containing the list of files.
    */
   checkFileNamesToNormalize(
     directory: string,
     videoOnly = false,
     recursive = false,
+    proposeVolume01 = false,
   ): Observable<{ files: NormalizedFile[] }> {
     const headers = jsonHeaders();
     const body = {
       directory,
       ...(videoOnly ? { videoOnly } : {}),
       ...(recursive ? { recursive } : {}),
+      ...(proposeVolume01 ? { proposeVolume01 } : {}),
     };
     return this.http
       .post<{
@@ -182,17 +200,20 @@ export class FileService {
    * @param respectUserCasing Preserve the user's casing when they've edited.
    * @param keepCastDots Keep periods in the cast tail — set when the user
    *   deliberately typed one, which the default sweep would remove.
+   * @param volume01Title The row's `volume01Title`, when the scan proposed
+   *   "# 01" for it: the number is kept while the title is still that one.
    */
   normalizeName(
     name: string,
     respectUserCasing: boolean,
     keepCastDots: boolean = false,
+    volume01Title?: string,
   ): Observable<{ normalized: string }> {
     const headers = jsonHeaders();
     return this.http
       .post<{ normalized: string }>(
         this.normalizeNameUrl,
-        { name, respectUserCasing, keepCastDots },
+        { name, respectUserCasing, keepCastDots, ...(volume01Title ? { volume01Title } : {}) },
         { headers },
       )
       .pipe(catchError(this.handleError));

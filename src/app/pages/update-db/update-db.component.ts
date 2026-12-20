@@ -400,7 +400,9 @@ export class UpdateDbComponent implements OnInit {
 
     this.isScanning = true;
 
-    this.fileService.checkFileNamesToNormalize(this.directory).subscribe({
+    // proposeVolume01: a staging batch, so an unnumbered title with numbered
+    // volumes beside it or in the catalog is offered as "# 01".
+    this.fileService.checkFileNamesToNormalize(this.directory, false, false, true).subscribe({
       next: (response) => {
         this.isScanning = false;
         const files = response.files;

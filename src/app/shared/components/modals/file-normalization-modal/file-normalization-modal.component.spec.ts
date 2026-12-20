@@ -47,6 +47,34 @@ describe('FileNormalizationModalComponent', () => {
     expect(component).toBeTruthy();
   });
 
+  it('says which file holds the "# 01" name when the scan could not offer it', () => {
+    const onDisk = makeFile({
+      originalFileName: 'Faux Movie.mp4',
+      needsNormalization: false,
+      newFileName: '',
+      volume01Name: 'Faux Movie # 01.mp4',
+      volume01TakenBy: 'Faux Movie # 01.mp4',
+    });
+    const pending = makeFile({
+      originalFileName: 'Faux Movie.mp4',
+      volume01Name: 'Faux Movie # 01.mp4',
+      volume01TakenBy: 'faux.movie.1.mp4',
+    });
+    component.files = [onDisk, pending];
+    fixture.detectChanges();
+
+    expect(component.volume01Note(onDisk)).toBe(
+      'Not numbered # 01: “Faux Movie # 01.mp4” is already in this folder.',
+    );
+    expect(component.volume01Note(pending)).toBe(
+      'Not numbered # 01: “faux.movie.1.mp4” is being renamed to “Faux Movie # 01.mp4”.',
+    );
+    expect(component.volume01Note(makeFile())).toBe('');
+    const notes = fixture.nativeElement.querySelectorAll('.volume01-note');
+    expect(notes.length).toBe(2);
+    expect(notes[0].textContent.trim()).toBe(component.volume01Note(onDisk));
+  });
+
   describe('ngOnInit', () => {
     it('seeds the working name + preview from server data without extra calls', () => {
       const spy = vi.spyOn(fileService, 'normalizeName').mockReturnValue(undefined as never);
@@ -87,6 +115,25 @@ describe('FileNormalizationModalComponent', () => {
       expect(spy).toHaveBeenCalledWith('the matrix', true, false);
       expect(file.needsNormalization).toBe(true);
       expect(file.newFileName).toBe('The Matrix.mp4');
+    });
+
+    it('keeps a proposed "# 01" through an edit by echoing the scan\'s title', async () => {
+      const spy = vi
+        .spyOn(fileService, 'normalizeName')
+        .mockReturnValue(of({ normalized: 'Faux Movie # 01 - Scene_1 - Jane Fauxheart' }));
+      const file = makeFile({
+        originalFileName: 'faux.movie.scene.1.mp4',
+        workingBaseName: 'faux.movie.scene.1 - Jane Fauxheart',
+        newFileName: 'Faux Movie # 01 - Scene_1.mp4',
+        volume01Title: 'Faux Movie',
+      });
+      component.files = [file];
+
+      component.onWorkingNameChange(file);
+      await vi.advanceTimersByTimeAsync(250);
+
+      expect(spy).toHaveBeenCalledWith('faux.movie.scene.1 - Jane Fauxheart', true, false, 'Faux Movie');
+      expect(file.newFileName).toBe('Faux Movie # 01 - Scene_1 - Jane Fauxheart.mp4');
     });
 
     // Regression: the New Filename column used to be gated on "normalization
