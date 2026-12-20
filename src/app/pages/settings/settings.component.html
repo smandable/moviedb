@@ -230,6 +230,14 @@
                   >✏️</span
                 >
                 <span
+                  class="action-icon me-2 cast-mark-male"
+                  role="button"
+                  title="Male — never use as cast"
+                  aria-label="Mark as male"
+                  (click)="markMale(name, true)"
+                  >♂️</span
+                >
+                <span
                   class="action-icon"
                   role="button"
                   title="Delete"
@@ -302,6 +310,52 @@
               >
             </li>
           </ul>
+        </div>
+
+        <div class="cast-male mt-2" *ngIf="castNamesLoaded && !castNamesError">
+          <div
+            class="accordion-toggle d-flex align-items-center small text-muted cast-male-toggle"
+            role="button"
+            [attr.aria-expanded]="castMaleExpanded"
+            [title]="(castMaleExpanded ? 'Hide' : 'Show') + ' the male names'"
+            (click)="castMaleExpanded = !castMaleExpanded"
+          >
+            <span class="chevron me-1">{{ castMaleExpanded ? "▾" : "▸" }}</span>
+            <span>Male names ({{ castMale.length }}) — never stored, dropped from the cast of proposed filenames</span>
+          </div>
+          <div *ngIf="castMaleExpanded">
+            <div class="d-flex mt-1">
+              <input
+                type="text"
+                class="form-control form-control-sm me-2 cast-male-input"
+                placeholder="Add a male name…"
+                [(ngModel)]="newMaleName"
+                (keydown.enter)="markMale(newMaleName)"
+              />
+              <button
+                class="btn btn-sm btn-outline-secondary cast-male-add"
+                (click)="markMale(newMaleName)"
+                [disabled]="!newMaleName.trim()"
+              >
+                Add
+              </button>
+            </div>
+            <ul class="list-group mt-1 cast-male-list" *ngIf="castMale.length">
+              <li
+                class="list-group-item d-flex align-items-center cast-name-row"
+                *ngFor="let name of castMale"
+              >
+                <span class="flex-grow-1 text-muted">{{ name }}</span>
+                <a
+                  href="#"
+                  class="small cast-male-remove"
+                  title="Take it off this list (it is not put back in the vocabulary)"
+                  (click)="$event.preventDefault(); unmarkMale(name)"
+                  >remove</a
+                >
+              </li>
+            </ul>
+          </div>
         </div>
 
         <div class="cast-audit mt-3">

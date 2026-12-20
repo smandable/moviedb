@@ -13,6 +13,13 @@ const MOVIEDB_CAST_STORE = __DIR__ . '/cast_names.json';
 // Typing one into Add — or restoring it on the Settings page — unblocks it.
 const MOVIEDB_CAST_BLOCKLIST = __DIR__ . '/cast_names_blocked.json';
 
+// Male performers (Sean, 2026-12-20): the cast slot names the women, so a
+// name listed here is never stored — like a blocked name — and the
+// normalizer also drops it from the cast it proposes (dropMaleCastNames in
+// normalize_helpers.php). A list of its own because the blocklist also holds
+// misspellings of real cast ("Dakota Sky"), which must be fixed, not dropped.
+const MOVIEDB_CAST_MALE = __DIR__ . '/cast_names_male.json';
+
 // A cast tail is whatever follows the scene number; performers are comma-separated.
 const MOVIEDB_SCENE_CAST_RE = '/Scene_\d+\s*-\s*(.+)$/i';
 
@@ -208,15 +215,54 @@ if (!function_exists('moviedb_unblock_cast_name')) {
     }
 }
 
+if (!function_exists('moviedb_male_name_key')) {
+    /**
+     * How a male name is matched: case, periods and spacing ignored, so
+     * "Mr. Pete" covers "Mr Pete" and a name the normalizer swept the dots
+     * out of. (The dot marker is normalize_helpers.php's MOVIEDB_DOT_MARKER.)
+     */
+    function moviedb_male_name_key(string $name): string
+    {
+        $name = str_replace(['.', defined('MOVIEDB_DOT_MARKER') ? MOVIEDB_DOT_MARKER : '.'], ' ', $name);
+        return mb_strtolower(trim(preg_replace('/\s+/u', ' ', $name)), 'UTF-8');
+    }
+}
+
+if (!function_exists('moviedb_load_male_names')) {
+    function moviedb_load_male_names(?string $path = null): array
+    {
+        return moviedb_load_cast_blocklist($path ?? MOVIEDB_CAST_MALE);
+    }
+}
+
+if (!function_exists('moviedb_save_male_names')) {
+    /** Write the male list deduped and sorted like the store (a .bak beside it); the list as saved. */
+    function moviedb_save_male_names(array $names, ?string $path = null): array
+    {
+        return moviedb_save_cast_blocklist($names, $path ?? MOVIEDB_CAST_MALE);
+    }
+}
+
+if (!function_exists('moviedb_without_male')) {
+    /** $names minus every name on the male list $male (moviedb_male_name_key matching). */
+    function moviedb_without_male(array $names, array $male): array
+    {
+        $keys = array_flip(array_map('moviedb_male_name_key', $male));
+        return array_values(array_filter($names, fn($n) => !isset($keys[moviedb_male_name_key((string) $n)])));
+    }
+}
+
 if (!function_exists('moviedb_save_cast_store')) {
     /**
      * Merge names into the store, case-insensitively deduped, leaving out
-     * blocked names — every path that writes the store comes through here,
-     * so a deleted name can't sneak back from a filename. Best effort.
+     * blocked and male names — every path that writes the store comes
+     * through here, so a deleted name can't sneak back from a filename and
+     * a male name never gets in. Best effort.
      */
-    function moviedb_save_cast_store(array $names, ?array $blocked = null): array
+    function moviedb_save_cast_store(array $names, ?array $blocked = null, ?array $male = null): array
     {
         $names = moviedb_without_blocked($names, $blocked ?? moviedb_load_cast_blocklist());
+        $names = moviedb_without_male($names, $male ?? moviedb_load_male_names());
         $merged = moviedb_merge_cast_names($names);
         // A failed write just means autocomplete forgets — never fail the caller.
         @file_put_contents(

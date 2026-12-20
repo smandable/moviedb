@@ -208,5 +208,24 @@ file_put_contents($blockPath, '{broken');
 check('blocklist: corrupt = empty', moviedb_load_cast_blocklist($blockPath), []);
 unlink($blockPath);
 
+// --- male names: kept out of the store, matched ignoring case and periods ---
+check('male key: case, periods and spacing ignored',
+    [moviedb_male_name_key('Mr. Fauxpete'), moviedb_male_name_key('  mr   FAUXPETE ')],
+    ['mr fauxpete', 'mr fauxpete']);
+check('male: listed names leave a store write',
+    moviedb_without_male(['Jane Fauxheart', 'John Fauxman', 'mr fauxpete'], ['john fauxman', 'Mr. Fauxpete']),
+    ['Jane Fauxheart']);
+check('male: an empty list removes nothing',
+    moviedb_without_male(['Jane Fauxheart'], []),
+    ['Jane Fauxheart']);
+$malePath = sys_get_temp_dir() . '/moviedb_male_' . getmypid() . '.json';
+check('male list: missing file = empty', moviedb_load_male_names($malePath), []);
+check('male list: saved deduped',
+    moviedb_save_male_names(['John Fauxman', 'john fauxman', 'Nat Fauxman'], $malePath),
+    moviedb_load_male_names($malePath));
+check('male list: two names kept', count(moviedb_load_male_names($malePath)), 2);
+@unlink($malePath);
+@unlink($malePath . '.bak');
+
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

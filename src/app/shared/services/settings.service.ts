@@ -55,6 +55,10 @@ export interface CastNamesResponse {
   restored?: string | number;
   /** How many deleted names 'forgetBlocked' let go. */
   forgotten?: number;
+  /** Male performers: never stored, dropped from the cast of proposed filenames. */
+  male?: string[];
+  markedMale?: string;
+  unmarkedMale?: string;
 }
 
 /** One spelling in a cast-audit finding, with how many indexed files use it. */
@@ -174,6 +178,20 @@ export class SettingsService {
   /** Unblock a deleted name and put it back in the vocabulary. */
   restoreCastName(name: string): Observable<CastNamesResponse> {
     return this.castNamesAction({ action: 'restore', name });
+  }
+
+  /**
+   * List a male performer: the name leaves the vocabulary, is never stored
+   * again, and the normalizer drops it from the cast it proposes. The name
+   * need not be in the vocabulary.
+   */
+  markMaleCastName(name: string): Observable<CastNamesResponse> {
+    return this.castNamesAction({ action: 'markMale', name });
+  }
+
+  /** Take a name off the male list (nothing is put back in the vocabulary). */
+  unmarkMaleCastName(name: string): Observable<CastNamesResponse> {
+    return this.castNamesAction({ action: 'unmarkMale', name });
   }
 
   /**

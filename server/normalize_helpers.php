@@ -85,6 +85,10 @@ if (!function_exists('normalizeFileBaseName')) {
         // Bodyshot"); before castDesquash so the store logic only ever sees
         // the real name.
         $base = dropCastPasteArtifact($base);
+        // Male performers never sit in the cast slot ("Scene_4 - John Fauxman,
+        // Jane Doe" → "Scene_4 - Jane Doe"); before the store-backed stages
+        // so a tail led by one still anchors on the name behind it.
+        $base = dropMaleCastNames($base);
         // Store-backed fix for cast names missing their spaces
         // ("GinaValentina" → "Gina Valentina"); before the titleCase re-run so
         // an all-lowercase store entry still gets cased in the same pass
@@ -1116,6 +1120,102 @@ if (!function_exists('dropCastPasteArtifact')) {
         $after  = substr($fileName, $offset);
         $after  = preg_replace('/(\S(?:[^,]*\S)?)\s*,?\s+\1\s+Bodyshot\b/iu', '$1', $after);
         return $before . $after;
+    }
+}
+
+if (!function_exists('dropMaleCastNames')) {
+    /**
+     * Drop listed male performers from the cast after "Scene_N - " (Sean,
+     * 2026-12-20: the cast slot names the women). The list is
+     * server/cast_names_male.json, edited on the Settings page; names match
+     * whole words, ignoring case and periods ("Mr. Pete" covers "Mr Pete").
+     *
+     *   "Scene_2 - John Fauxman, Jane Doe"   → "Scene_2 - Jane Doe"
+     *   "Scene_3 - Nat Fauxman Jane Doe"     → "Scene_3 - Jane Doe"
+     *   "Scene_4 - John Fauxman, Nat Fauxman" → "Scene_4"  (back to Add Cast)
+     *
+     * A one-word entry only matches a whole comma part: inside a longer
+     * part a single word is too likely to be half of someone else's name.
+     * A "with"/"and" left dangling by the removal goes with it. Nothing but
+     * the cast segment is read, and a name with no listed performer in it
+     * comes back byte-for-byte (typed input mid-keystroke included).
+     */
+    function dropMaleCastNames(string $fileName, ?array $male = null): string
+    {
+        static $stored = null;
+        if ($male === null) {
+            if ($stored === null) {
+                require_once __DIR__ . '/cast_helpers.php';
+                $stored = moviedb_load_male_names();
+            }
+            $male = $stored;
+        }
+        if (!$male || !preg_match('/Scene_\d+\s+-\s+/i', $fileName, $m, PREG_OFFSET_CAPTURE)) {
+            return $fileName;
+        }
+        require_once __DIR__ . '/cast_helpers.php';
+
+        $keys = [];
+        $maxWords = 1;
+        foreach ($male as $name) {
+            $key = is_string($name) ? moviedb_male_name_key($name) : '';
+            if ($key !== '') {
+                $keys[$key] = true;
+                $maxWords = max($maxWords, substr_count($key, ' ') + 1);
+            }
+        }
+        if (!$keys) {
+            return $fileName;
+        }
+
+        $offset = $m[0][1] + strlen($m[0][0]);
+        $before = substr($fileName, 0, $offset);
+        $after = substr($fileName, $offset);
+
+        $kept = [];
+        $dropped = false;
+        foreach (preg_split('/\s*,\s*/', $after) as $part) {
+            $words = preg_split('/\s+/', trim($part), -1, PREG_SPLIT_NO_EMPTY);
+            $count = count($words);
+            $rest = [];
+            $partDropped = false;
+            for ($i = 0; $i < $count;) {
+                $hit = 0;
+                for ($len = min($maxWords, $count - $i); $len >= 1; $len--) {
+                    if ($len === 1 && $count !== 1) {
+                        break; // a single word only as the whole part
+                    }
+                    if (isset($keys[moviedb_male_name_key(implode(' ', array_slice($words, $i, $len)))])) {
+                        $hit = $len;
+                        break;
+                    }
+                }
+                if ($hit) {
+                    $i += $hit;
+                    $partDropped = true;
+                    continue;
+                }
+                $rest[] = $words[$i++];
+            }
+            if (!$partDropped) {
+                $kept[] = $part;
+                continue;
+            }
+            $dropped = true;
+            // "Jane Doe With <him>" → "Jane Doe"; "With <him>" → nothing
+            $left = preg_replace('/(?:^|\s+)(?:with|and|&)$/i', '', implode(' ', $rest));
+            if ($left !== '' && !preg_match('/^(?:with|and|&)$/i', $left)) {
+                $kept[] = $left;
+            }
+        }
+        if (!$dropped) {
+            return $fileName;
+        }
+        $kept = array_values(array_filter(array_map('trim', $kept), fn($p) => $p !== ''));
+
+        return $kept
+            ? $before . implode(', ', $kept)
+            : preg_replace('/\s+-\s+$/', '', $before);
     }
 }
 

@@ -142,6 +142,13 @@ export class SettingsComponent implements OnInit, OnDestroy {
   castBlockedExpanded = false;
   /** How many "Forget all" just let go — offers the undo until the next action. */
   castBlockedForgotten = 0;
+  /**
+   * Male performers: never stored, and dropped from the cast of the filenames
+   * the normalizer proposes. Collapsed by default like the deleted names.
+   */
+  castMale: string[] = [];
+  castMaleExpanded = false;
+  newMaleName = '';
   castNamesLoaded = false;
   castNamesError = '';
   filterText = '';
@@ -309,9 +316,10 @@ export class SettingsComponent implements OnInit, OnDestroy {
     });
 
     this.settingsService.listCastNames().subscribe({
-      next: ({ names, blocked }) => {
+      next: ({ names, blocked, male }) => {
         this.castNames = names;
         this.castBlocked = blocked ?? [];
+        this.castMale = male ?? [];
         this.castNamesLoaded = true;
         this.cdr.markForCheck();
       },
@@ -448,7 +456,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
       return;
     }
     this.settingsService.addCastName(name).subscribe({
-      next: ({ names, added, blocked }) => {
+      next: ({ names, added, blocked, male }) => {
         // The server echoes the spelling the store KEPT, which for a name that
         // already existed in another casing is not the one just typed. Say so,
         // rather than claiming an add that didn't happen — the differing casing
@@ -458,6 +466,8 @@ export class SettingsComponent implements OnInit, OnDestroy {
           this.castNames.some((n) => n.toLowerCase() === added.toLowerCase());
         this.castNames = names;
         this.castBlocked = blocked ?? this.castBlocked;
+        // Adding a name by hand takes it off the male list
+        this.castMale = male ?? this.castMale;
         // A later write replaces the backup "Forget all" would undo from
         this.castBlockedForgotten = 0;
         this.newName = '';
@@ -643,6 +653,53 @@ export class SettingsComponent implements OnInit, OnDestroy {
         this.castBlocked = blocked ?? this.castBlocked;
         this.castBlockedForgotten = 0;
         this.castStatus = `Deleted names are back (${this.castBlocked.length}).`;
+        this.cdr.markForCheck();
+      },
+      error: (err: Error) => {
+        this.castStatus = err.message;
+        this.cdr.markForCheck();
+      },
+    });
+  }
+
+  /**
+   * List a male performer — from a vocabulary row's ♂ or the male list's own
+   * box (for a name the vocabulary never held). Asks first for a listed
+   * name, like Delete: it leaves the vocabulary and changes what renames
+   * the normalizer proposes.
+   */
+  markMale(name: string, fromList = false): void {
+    name = name.trim();
+    if (!name) {
+      return;
+    }
+    if (fromList && !confirm(`Mark “${name}” as male? It leaves this list and is dropped from the cast of proposed filenames.`)) {
+      return;
+    }
+    this.settingsService.markMaleCastName(name).subscribe({
+      next: ({ names, blocked, male, markedMale }) => {
+        this.castNames = names;
+        this.castBlocked = blocked ?? this.castBlocked;
+        this.castMale = male ?? this.castMale;
+        this.castBlockedForgotten = 0;
+        this.newMaleName = '';
+        this.castStatus = `Marked “${markedMale ?? name}” as male.`;
+        this.pruneCastAudit(name);
+        this.cdr.markForCheck();
+      },
+      error: (err: Error) => {
+        this.castStatus = err.message;
+        this.cdr.markForCheck();
+      },
+    });
+  }
+
+  /** Take a name off the male list; nothing goes back into the vocabulary. */
+  unmarkMale(name: string): void {
+    this.settingsService.unmarkMaleCastName(name).subscribe({
+      next: ({ male, unmarkedMale }) => {
+        this.castMale = male ?? this.castMale.filter((n) => n !== name);
+        this.castStatus = `“${unmarkedMale ?? name}” is no longer listed as male.`;
         this.cdr.markForCheck();
       },
       error: (err: Error) => {

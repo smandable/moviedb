@@ -1393,6 +1393,45 @@ check('a base-title override still applies under a subtitle',
 check('abbreviation periods survive respect mode', normalizeFileBaseName('Mr. Lonelyheart # 13 - Scene_1 - Jane Doe', true), 'Mr. Lonelyheart # 13 - Scene_1 - Jane Doe');
 check('invalid UTF-8 passes protectAbbreviationDots untouched', protectAbbreviationDots("Amat\xF6r Mr. X"), "Amat\xF6r Mr. X");
 
+echo "\nmale performers dropped from the cast (injected list):\n";
+$men = ['John Fauxman', 'Nat Fauxman', 'Mr. Fauxpete', 'Fauxlon'];
+check('a listed man leaves the cast',
+    dropMaleCastNames('Movie - Scene_2 - John Fauxman, Jane Fauxheart', $men),
+    'Movie - Scene_2 - Jane Fauxheart');
+check('... also when no comma separates him from her',
+    dropMaleCastNames('Movie - Scene_3 - Nat Fauxman Jane Fauxheart', $men),
+    'Movie - Scene_3 - Jane Fauxheart');
+check('only men: the scene is cast-less again',
+    dropMaleCastNames('Movie - Scene_4 - John Fauxman Nat Fauxman', $men),
+    'Movie - Scene_4');
+check('periods and case are ignored',
+    dropMaleCastNames('Movie - Scene_1 - jane fauxheart, MR FAUXPETE', $men),
+    'Movie - Scene_1 - jane fauxheart');
+check('a dangling "With" goes with him',
+    dropMaleCastNames('Movie - Scene_1 - Jane Fauxheart With John Fauxman', $men),
+    'Movie - Scene_1 - Jane Fauxheart');
+check('a one-word entry matches a whole comma part',
+    dropMaleCastNames('Movie - Scene_1 - Jane Fauxheart, Fauxlon', $men),
+    'Movie - Scene_1 - Jane Fauxheart');
+check('... never a word of a longer name',
+    dropMaleCastNames('Movie - Scene_1 - Fauxlon Fauxheart', $men),
+    'Movie - Scene_1 - Fauxlon Fauxheart');
+check('a longer surname is someone else',
+    dropMaleCastNames('Movie - Scene_1 - John Fauxmanson', $men),
+    'Movie - Scene_1 - John Fauxmanson');
+check('the title is never read',
+    dropMaleCastNames('John Fauxman - Scene_1 - Jane Fauxheart', $men),
+    'John Fauxman - Scene_1 - Jane Fauxheart');
+check('nothing listed: typed input comes back untouched',
+    dropMaleCastNames('Movie - Scene_1 - Jane Fauxheart, ', $men),
+    'Movie - Scene_1 - Jane Fauxheart, ');
+check('an empty list changes nothing',
+    dropMaleCastNames('Movie - Scene_2 - John Fauxman, Jane Fauxheart', []),
+    'Movie - Scene_2 - John Fauxman, Jane Fauxheart');
+check('dropping is a fixed point',
+    dropMaleCastNames(dropMaleCastNames('Movie - Scene_2 - John Fauxman, Jane Fauxheart', $men), $men),
+    'Movie - Scene_2 - Jane Fauxheart');
+
 echo "\nproposing \"# 01\" for an unnumbered title with numbered volumes:\n";
 $row = fn(string $base, string $dir = '/staging') => [
     'path' => $dir,

@@ -802,6 +802,58 @@ describe('SettingsComponent', () => {
     });
   });
 
+  describe('male names', () => {
+    it('marks a listed name as male after asking, and takes one off the list', () => {
+      flushInit({}, ['Anna Example', 'Tobin Quarry']);
+      fixture.detectChanges();
+      const el: HTMLElement = fixture.nativeElement;
+      expect(el.querySelector('.cast-male-toggle')!.textContent).toContain('Male names (0)');
+
+      const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      el.querySelectorAll<HTMLElement>('.cast-mark-male')[1].click();
+      expect(ask).toHaveBeenCalled();
+      const mark = httpMock.expectOne(manageUrl);
+      expect(mark.request.body).toEqual({ action: 'markMale', name: 'Tobin Quarry' });
+      mark.flush({ names: ['Anna Example'], blocked: [], male: ['Tobin Quarry'], markedMale: 'Tobin Quarry' });
+
+      expect(component.castNames).toEqual(['Anna Example']);
+      expect(component.castMale).toEqual(['Tobin Quarry']);
+      expect(component.castStatus).toBe('Marked “Tobin Quarry” as male.');
+
+      fixture.detectChanges();
+      (el.querySelector('.cast-male-toggle') as HTMLElement).click();
+      fixture.detectChanges();
+      (el.querySelector('.cast-male-remove') as HTMLElement).click();
+      const unmark = httpMock.expectOne(manageUrl);
+      expect(unmark.request.body).toEqual({ action: 'unmarkMale', name: 'Tobin Quarry' });
+      unmark.flush({ names: ['Anna Example'], blocked: [], male: [], unmarkedMale: 'Tobin Quarry' });
+      expect(component.castMale).toEqual([]);
+      // nothing goes back into the vocabulary
+      expect(component.castNames).toEqual(['Anna Example']);
+    });
+
+    it('does nothing when the question is declined', () => {
+      flushInit({}, ['Anna Example']);
+      fixture.detectChanges();
+      vi.spyOn(window, 'confirm').mockReturnValue(false);
+      (fixture.nativeElement.querySelector('.cast-mark-male') as HTMLElement).click();
+      httpMock.expectNone(manageUrl);
+    });
+
+    it('adds a name the vocabulary never held, without asking', () => {
+      flushInit({}, ['Anna Example']);
+      const ask = vi.spyOn(window, 'confirm');
+      component.newMaleName = '  Marlon Vexley ';
+      component.markMale(component.newMaleName);
+      expect(ask).not.toHaveBeenCalled();
+      const req = httpMock.expectOne(manageUrl);
+      expect(req.request.body).toEqual({ action: 'markMale', name: 'Marlon Vexley' });
+      req.flush({ names: ['Anna Example'], blocked: [], male: ['Marlon Vexley'], markedMale: 'Marlon Vexley' });
+      expect(component.castMale).toEqual(['Marlon Vexley']);
+      expect(component.newMaleName).toBe('');
+    });
+  });
+
   describe('deleted names', () => {
     it('lists them collapsed, and restores one', () => {
       flushInit({}, ['Anna Example']);

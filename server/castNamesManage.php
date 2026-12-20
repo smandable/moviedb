@@ -13,6 +13,8 @@
  * POST { action: 'restore', name }             -> { names, blocked, restored }
  * POST { action: 'forgetBlocked' }             -> { names, blocked: [], forgotten: n }
  * POST { action: 'undoForget' }                -> { names, blocked, restored: n }
+ * POST { action: 'markMale', name }            -> { names, blocked, male, markedMale }
+ * POST { action: 'unmarkMale', name }          -> { names, blocked, male, unmarkedMale }
  *
  * Deleting is permanent: the name joins the blocklist
  * (server/cast_names_blocked.json), which every store write honours, so
@@ -60,10 +62,14 @@ if ($action !== 'list' && empty($_SERVER['HTTP_X_REQUESTED_WITH'])) {
 
 $names = moviedb_load_cast_store();
 
-/** The response body every action shares: the store and the blocklist. */
+/** The response body every action shares: the store, the blocklist and the male list. */
 function moviedb_cast_manage_body(array $names, array $extra = []): string
 {
-    return json_encode(['names' => $names, 'blocked' => moviedb_load_cast_blocklist()] + $extra);
+    return json_encode([
+        'names' => $names,
+        'blocked' => moviedb_load_cast_blocklist(),
+        'male' => moviedb_load_male_names(),
+    ] + $extra);
 }
 
 switch ($action) {
@@ -79,8 +85,10 @@ switch ($action) {
             echo json_encode(['success' => false, 'message' => 'Not a usable name']);
             break;
         }
-        // Typing a blocked name back in is the way to un-delete it
+        // Typing a blocked name back in is the way to un-delete it — and a
+        // name typed in by hand is wanted, so it leaves the male list too
         moviedb_unblock_cast_name($clean);
+        moviedb_save_male_names(moviedb_without_male(moviedb_load_male_names(), [$clean]));
         $names = moviedb_save_cast_store(moviedb_add_cast_name($names, $raw));
         // Echo the spelling the STORE holds, not the one that was typed. Adding
         // a name that already exists in another casing keeps the stored spelling
@@ -177,6 +185,38 @@ switch ($action) {
         echo moviedb_cast_manage_body(moviedb_save_cast_store($names), [
             'restored' => count($blocked) - count($current),
         ]);
+        break;
+
+    case 'markMale':
+        // A male performer: out of the store, never stored again, and
+        // dropped from the cast the normalizer proposes (dropMaleCastNames).
+        // The name need not be in the store. Its blocklist entry, if any,
+        // is redundant from here on.
+        $clean = moviedb_clean_cast_name(is_string($data['name'] ?? null) ? $data['name'] : '');
+        if ($clean === '') {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Not a usable name']);
+            break;
+        }
+        $marked = moviedb_stored_cast_name($names, $clean) ?: $clean;
+        moviedb_save_male_names(array_merge(moviedb_load_male_names(), [$marked]));
+        moviedb_unblock_cast_name($marked);
+        echo moviedb_cast_manage_body(moviedb_save_cast_store($names), ['markedMale' => $marked]);
+        break;
+
+    case 'unmarkMale':
+        // Off the male list only: nothing is put back in the store (add it
+        // by hand, or let the next rename that uses it bring it in).
+        $target = is_string($data['name'] ?? null) ? $data['name'] : '';
+        $maleNames = moviedb_load_male_names();
+        $listed = moviedb_stored_cast_name($maleNames, $target);
+        if ($listed === '') {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Not a listed male name']);
+            break;
+        }
+        moviedb_save_male_names(moviedb_remove_name($maleNames, $listed));
+        echo moviedb_cast_manage_body($names, ['unmarkedMale' => $listed]);
         break;
 
     default:
