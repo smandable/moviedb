@@ -1393,6 +1393,37 @@ check('a base-title override still applies under a subtitle',
 check('abbreviation periods survive respect mode', normalizeFileBaseName('Mr. Lonelyheart # 13 - Scene_1 - Jane Doe', true), 'Mr. Lonelyheart # 13 - Scene_1 - Jane Doe');
 check('invalid UTF-8 passes protectAbbreviationDots untouched', protectAbbreviationDots("Amat\xF6r Mr. X"), "Amat\xF6r Mr. X");
 
+echo "\nan apostrophe that arrived as an underscore:\n";
+check('possessive in a dotted release name',
+    normalizeFileBaseName('Fauxco_s.Perfect.Day.Scene.01.2014.09.02.1280x720.HD.720p'),
+    "Fauxco's Perfect Day - Scene_1");
+check('possessive in an underscore-separated name',
+    normalizeFileBaseName('Fauxco_s_Perfect_Day_Scene_01'),
+    "Fauxco's Perfect Day - Scene_1");
+check('the same title as its apostrophe spelling',
+    normalizeFileBaseName('Fauxco_s.Perfect.Day'),
+    normalizeFileBaseName("Fauxco's.Perfect.Day"));
+check("n_t → n't", restoreUnderscoreApostrophes('Don_t Tell Fauxdad'), "Don't Tell Fauxdad");
+check("I_m → I'm", restoreUnderscoreApostrophes('I_m Not Faux'), "I'm Not Faux");
+check("pronoun _ll, _d, _re, _ve",
+    restoreUnderscoreApostrophes('She_ll They_d We_re You_ve'),
+    "She'll They'd We're You've");
+check("a decade", restoreUnderscoreApostrophes('Babes of the 80_s'), "Babes of the 80's");
+check('an all-capitals word keeps its capital ending', restoreUnderscoreApostrophes('FAUXCO_S DAY'), "FAUXCO'S DAY");
+check('a capital alone is an initial, not an ending', restoreUnderscoreApostrophes('Jane_S_Fauxheart'), 'Jane_S_Fauxheart');
+check('_t only after an n', restoreUnderscoreApostrophes('Big_t_Show'), 'Big_t_Show');
+check('_d only after a pronoun', restoreUnderscoreApostrophes('Movie_d Up'), 'Movie_d Up');
+check('an ordinary underscore-joined name is untouched', restoreUnderscoreApostrophes('Jane_Fauxheart_Solo'), 'Jane_Fauxheart_Solo');
+check('the scene marker is never read as a possessive',
+    normalizeFileBaseName('Faux Movie Scene_1'),
+    'Faux Movie - Scene_1');
+check('respect mode restores it too',
+    normalizeFileBaseName('Fauxco_s Perfect Day', true),
+    "Fauxco's Perfect Day");
+check('a restored name is a fixed point',
+    normalizeFileBaseName(normalizeFileBaseName('Don_t.Tell.Fauxdad.Scene.02')),
+    normalizeFileBaseName('Don_t.Tell.Fauxdad.Scene.02'));
+
 echo "\nmale performers dropped from the cast (injected list):\n";
 $men = ['John Fauxman', 'Nat Fauxman', 'Mr. Fauxpete', 'Fauxlon'];
 check('a listed man leaves the cast',

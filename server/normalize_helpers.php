@@ -555,6 +555,60 @@ if (!function_exists('protectAbbreviationDots')) {
 // Shared filename normalization helpers.
 // Used by checkFileNamesToNormalize.php, etc.
 
+if (!function_exists('restoreUnderscoreApostrophes')) {
+    /**
+     * An apostrophe that arrived as an underscore: "Rocco_s Perfect Slaves"
+     * → "Rocco's Perfect Slaves", "Don_t Tell" → "Don't Tell", "I_m" →
+     * "I'm". Left as an underscore it becomes a space and the suffix a word
+     * of its own ("Rocco S Perfect Slaves").
+     *
+     * Only the endings an apostrophe really has, each after the words that
+     * take it:
+     *   _s            any word or number ("Whore_s", "80_s")
+     *   _t            a word ending in n ("Don_t", "Isn_t", "Couldn_t")
+     *   _m            "I"
+     *   _d, _ll       a pronoun ("She_ll", "They_d")
+     *   _re           "You", "We", "They", "Who"
+     *   _ve           those, "I", and "Should"/"Could"/"Would"/"Might"/"Must"
+     * and only when the ending is lowercase, or the whole word is capitals
+     * ("ROCCO_S"). A capital on its own stays an initial ("Jane_S_Doe").
+     */
+    function restoreUnderscoreApostrophes(string $name): string
+    {
+        if (strpos($name, '_') === false) {
+            return $name;
+        }
+        $pronouns = ['i', 'you', 'he', 'she', 'we', 'they', 'it', 'who', 'that', 'there'];
+        $takes = [
+            'd'  => $pronouns,
+            'll' => $pronouns,
+            're' => ['you', 'we', 'they', 'who'],
+            've' => ['i', 'you', 'we', 'they', 'who', 'should', 'could', 'would', 'might', 'must'],
+            'm'  => ['i'],
+        ];
+
+        return preg_replace_callback(
+            '/([A-Za-z][A-Za-z\d]*|\d+)_(s|t|m|d|ll|re|ve)(?![A-Za-z\d])/i',
+            function ($m) use ($takes) {
+                [$whole, $word, $ending] = $m;
+                $lowerEnding = strtolower($ending);
+                if ($ending !== $lowerEnding
+                    && !($ending === strtoupper($ending) && strlen($word) >= 2 && $word === strtoupper($word) && !ctype_digit($word))) {
+                    return $whole;
+                }
+                $lowerWord = strtolower($word);
+                $fits = match ($lowerEnding) {
+                    's' => true,
+                    't' => strlen($lowerWord) >= 3 && substr($lowerWord, -1) === 'n',
+                    default => in_array($lowerWord, $takes[$lowerEnding], true),
+                };
+                return $fits ? $word . "'" . $ending : $whole;
+            },
+            $name
+        );
+    }
+}
+
 if (!function_exists('basicFunctions')) {
     function basicFunctions(string $fileName): string
     {
@@ -567,6 +621,9 @@ if (!function_exists('basicFunctions')) {
         // Underscores → spaces, but preserve any case of "scene_"
         $SCENE_MARKER = 'SCENETEMPXXMARKER';
         $name = preg_replace('/\bscene_/i', $SCENE_MARKER, $name);
+        // Some downloads spell an apostrophe as an underscore ("Rocco_s" →
+        // "Rocco's"); put it back before the underscores become spaces
+        $name = restoreUnderscoreApostrophes($name);
         $name = preg_replace('/_/', ' ', $name);
         $name = str_replace($SCENE_MARKER, 'Scene_', $name);
 
