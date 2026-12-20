@@ -20,6 +20,9 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../normalize_helpers.php';
 
+// No live catalog: the cases below inject their own titles.
+moviedb_catalog_titles([]);
+
 $failures = 0;
 $checks = 0;
 
@@ -1423,6 +1426,69 @@ check('respect mode restores it too',
 check('a restored name is a fixed point',
     normalizeFileBaseName(normalizeFileBaseName('Don_t.Tell.Fauxdad.Scene.02')),
     normalizeFileBaseName('Don_t.Tell.Fauxdad.Scene.02'));
+
+echo "\nan apostrophe the catalog spells the title with:\n";
+$apos = moviedb_apostrophe_spellings([
+    "Faux Babysitter's Club",
+    "Faux Babysitter's Club # 02",
+    "Fauxco's World # 01 - Road Trip",
+    "Fauxco's World - Kegger",
+    "Faux Swinger's Orgies # 01",
+    'Faux Swingers Orgies # 10',
+    "Rockin' the Faux",
+    'Plain Faux Title # 03',
+]);
+check('one entry per title spelled with an apostrophe in one way only',
+    $apos,
+    [
+        'faux babysitters club' => "Faux Babysitter's Club",
+        'fauxcos world' => "Fauxco's World",
+        'fauxcos world - kegger' => "Fauxco's World - Kegger",
+        'rockin the faux' => "Rockin' the Faux",
+    ]);
+check('an unnumbered title', applyCatalogApostrophes('Faux Babysitters Club', $apos), "Faux Babysitter's Club");
+check('a volume the catalog has never seen',
+    applyCatalogApostrophes('Faux Babysitters Club # 05', $apos),
+    "Faux Babysitter's Club # 05");
+check('scene and cast are carried along',
+    applyCatalogApostrophes('Fauxcos World # 14 - Scene_1 - Jane Fauxheart', $apos),
+    "Fauxco's World # 14 - Scene_1 - Jane Fauxheart");
+check('a subtitled title matches whole',
+    applyCatalogApostrophes('Fauxcos World - Kegger - Scene_2', $apos),
+    "Fauxco's World - Kegger - Scene_2");
+check('only the apostrophe is taken — the casing stays',
+    applyCatalogApostrophes('FAUX BABYSITTERS CLUB # 02', $apos),
+    "FAUX BABYSITTER'S CLUB # 02");
+check('an apostrophe that ends a word',
+    applyCatalogApostrophes('Rockin the Faux - Scene_1', $apos),
+    "Rockin' the Faux - Scene_1");
+check('a title catalogued both ways is left alone',
+    applyCatalogApostrophes('Faux Swingers Orgies # 15', $apos),
+    'Faux Swingers Orgies # 15');
+check('part of a title is not a match',
+    applyCatalogApostrophes('Babysitters Club', $apos),
+    'Babysitters Club');
+check('a longer title is not a match',
+    applyCatalogApostrophes('Faux Babysitters Club Reunion', $apos),
+    'Faux Babysitters Club Reunion');
+check('already spelled the catalog way',
+    applyCatalogApostrophes("Faux Babysitter's Club # 02", $apos),
+    "Faux Babysitter's Club # 02");
+check('no catalog, no change', applyCatalogApostrophes('Faux Babysitters Club', []), 'Faux Babysitters Club');
+moviedb_catalog_titles(["Faux Babysitter's Club", "Faux Babysitter's Club # 02"]);
+check('through the pipeline, from a dotted release name',
+    normalizeFileBaseName('Faux.Babysitters.Club.5.2160p'),
+    "Faux Babysitter's Club # 05");
+check('through the pipeline in respect mode',
+    normalizeFileBaseName('Faux Babysitters Club # 05 - Scene_1 - Jane Fauxheart', true),
+    "Faux Babysitter's Club # 05 - Scene_1 - Jane Fauxheart");
+check('the result is a fixed point',
+    normalizeFileBaseName("Faux Babysitter's Club # 05"),
+    "Faux Babysitter's Club # 05");
+moviedb_catalog_titles([]);
+check('with the catalog emptied again',
+    normalizeFileBaseName('Faux.Babysitters.Club.5.2160p'),
+    'Faux Babysitters Club # 05');
 
 echo "\nmale performers dropped from the cast (injected list):\n";
 $men = ['John Fauxman', 'Nat Fauxman', 'Mr. Fauxpete', 'Fauxlon'];

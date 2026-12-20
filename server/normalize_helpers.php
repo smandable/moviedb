@@ -110,8 +110,166 @@ if (!function_exists('normalizeFileBaseName')) {
         $base = titleCase($base, $respectUserCasing);
         $base = finalCleanup($base);
         $base = str_replace(MOVIEDB_DOT_MARKER, '.', $base);
+        // A title the catalog spells with an apostrophe gets it back
+        // ("Faux Babysitters Club" → "Faux Babysitter's Club").
+        $base = applyCatalogApostrophes($base);
         // Last: titles whose spelling was settled by hand override the rules.
         return applyTitleOverride($base);
+    }
+}
+
+if (!function_exists('moviedb_catalog_titles')) {
+    /**
+     * Every title in the catalog tables (db_tables.php), read once per
+     * process. [] when the database can't be reached: the catalog only ever
+     * adds to what the normalizer knows, so it must never be required.
+     * Passing a list replaces the catalog for this process (the harness
+     * does, so it never depends on the live database).
+     */
+    function moviedb_catalog_titles(?array $replaceWith = null): array
+    {
+        static $cached = null;
+        if ($replaceWith !== null) {
+            $cached = array_values($replaceWith);
+            moviedb_apostrophe_spellings(null, true);
+            return $cached;
+        }
+        if ($cached !== null) {
+            return $cached;
+        }
+        $titles = [];
+        try {
+            require_once __DIR__ . '/env_loader.php';
+            require_once __DIR__ . '/db_tables.php';
+            $config = include __DIR__ . '/config.php';
+            $db = @new mysqli($config->host, $config->username, $config->pass, $config->database);
+            if (!$db->connect_errno) {
+                foreach (MOVIEDB_CATALOG_TABLES as $table) {
+                    try {
+                        $res = $db->query("SELECT title FROM `$table`");
+                    } catch (Throwable $e) {
+                        continue; // a database without this table
+                    }
+                    if ($res) {
+                        while ($row = $res->fetch_row()) {
+                            $titles[] = (string) $row[0];
+                        }
+                        $res->free();
+                    }
+                }
+                $db->close();
+            }
+        } catch (Throwable $e) {
+            $titles = [];
+        }
+        return $cached = $titles;
+    }
+}
+
+if (!function_exists('moviedb_apostrophe_key')) {
+    /** A title as it reads with its apostrophes left out, lowercased. */
+    function moviedb_apostrophe_key(string $title): string
+    {
+        return mb_strtolower(str_replace(["'", "\u{2019}"], '', $title), 'UTF-8');
+    }
+}
+
+if (!function_exists('moviedb_apostrophe_spellings')) {
+    /**
+     * apostrophe-less key => the catalog's spelling, for every base title
+     * (the part before " # NN" or a Scene/CD/Bonus suffix) the catalog
+     * spells with an apostrophe in ONE way only. A title catalogued both
+     * ways ("Faux's Orgies # 01", "Fauxs Orgies # 10") is left out: which
+     * is right is not the normalizer's call.
+     */
+    function moviedb_apostrophe_spellings(?array $titles = null, bool $forget = false): array
+    {
+        static $cached = null;
+        if ($forget) {
+            $cached = null; // the catalog was replaced
+            return [];
+        }
+        $useCatalog = ($titles === null);
+        if ($useCatalog) {
+            if ($cached !== null) {
+                return $cached;
+            }
+            $titles = moviedb_catalog_titles();
+        }
+
+        $spellings = []; // key => [lower(base) => base]
+        foreach ($titles as $title) {
+            if (!is_string($title)) {
+                continue;
+            }
+            [$base] = moviedb_volume_parts($title);
+            if ($base !== '') {
+                $spellings[moviedb_apostrophe_key($base)][mb_strtolower($base, 'UTF-8')] = $base;
+            }
+        }
+        $map = [];
+        foreach ($spellings as $key => $forms) {
+            if (count($forms) !== 1) {
+                continue;
+            }
+            $only = reset($forms);
+            if (str_contains($only, "'") || str_contains($only, "\u{2019}")) {
+                $map[$key] = $only;
+            }
+        }
+        if ($useCatalog) {
+            $cached = $map;
+        }
+        return $map;
+    }
+}
+
+if (!function_exists('applyCatalogApostrophes')) {
+    /**
+     * Give a title the apostrophes the catalog spells it with: a release
+     * named "Faux.Babysitters.Club.5" arrives as "Faux Babysitters Club",
+     * and no rule can tell that plural from a possessive — but the catalog
+     * already holds "Faux Babysitter's Club". Whole base titles only, and
+     * only the apostrophes are taken: the casing stays the normalizer's.
+     * A title the catalog has never seen, or spells two ways, is untouched.
+     */
+    function applyCatalogApostrophes(string $name, ?array $spellings = null): string
+    {
+        $spellings ??= moviedb_apostrophe_spellings();
+        if (!$spellings) {
+            return $name;
+        }
+        [$base] = moviedb_volume_parts($name);
+        if ($base === '' || !str_starts_with($name, $base)) {
+            return $name;
+        }
+        $canonical = $spellings[moviedb_apostrophe_key($base)] ?? null;
+        if ($canonical === null) {
+            return $name;
+        }
+
+        // Walk the catalog spelling, taking its apostrophes and the name's
+        // own letters.
+        $letters = preg_split('//u', str_replace(["'", "\u{2019}"], '', $base), -1, PREG_SPLIT_NO_EMPTY);
+        $pattern = preg_split('//u', $canonical, -1, PREG_SPLIT_NO_EMPTY);
+        if ($letters === false || $pattern === false) {
+            return $name;
+        }
+        $fixed = '';
+        $i = 0;
+        foreach ($pattern as $char) {
+            if ($char === "'" || $char === "\u{2019}") {
+                $fixed .= $char;
+            } elseif (isset($letters[$i])) {
+                $fixed .= $letters[$i++];
+            } else {
+                return $name;
+            }
+        }
+        if ($i !== count($letters)) {
+            return $name;
+        }
+        return $fixed . substr($name, strlen($base));
     }
 }
 
