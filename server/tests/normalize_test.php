@@ -1427,6 +1427,17 @@ check('a restored name is a fixed point',
     normalizeFileBaseName(normalizeFileBaseName('Don_t.Tell.Fauxdad.Scene.02')),
     normalizeFileBaseName('Don_t.Tell.Fauxdad.Scene.02'));
 
+echo "\nWeb-DL is a quality marker:\n";
+check('dotted Web.DL ends the name',
+    normalizeFileBaseName('Faux.Movie.Web.DL.x265-GRP'),
+    'Faux Movie');
+check('WEB-DL after a scene number',
+    normalizeFileBaseName('Faux Movie Scene 2 WEB-DL'),
+    'Faux Movie - Scene_2');
+check('a title that merely contains "Web" is untouched',
+    normalizeFileBaseName('Faux Web of Lies'),
+    'Faux Web of Lies');
+
 echo "\nan apostrophe the catalog spells the title with:\n";
 $apos = moviedb_apostrophe_spellings([
     "Faux Babysitter's Club",

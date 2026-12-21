@@ -74,10 +74,28 @@ if (!function_exists('moviedb_fold_homoglyphs')) {
     }
 }
 
+if (!function_exists('moviedb_is_release_shaped')) {
+    /**
+     * A release string rather than a name: periods gluing whole words
+     * ("Jane.Fauxheart.Web.DL") or a resolution ("1080p", "1280x720").
+     * The folder harvest met unrenamed downloads already cut at the scene
+     * ("Title.- Scene_1 - Jane.Fauxheart.Web.DL.1080p") and stored the whole
+     * tail as one name. An abbreviation's period ("St. Faux", "J. Faux",
+     * "Mr.Faux") never joins two words of three or more letters.
+     */
+    function moviedb_is_release_shaped(string $name): bool
+    {
+        return (bool) preg_match('/\p{L}{3,}\.\p{L}{3,}|\b\d{3,4}p\b|\b\d{3,4}x\d{3,4}\b/iu', $name);
+    }
+}
+
 if (!function_exists('moviedb_clean_cast_name')) {
     /** Normalize one performer name; returns '' for anything that isn't usable. */
     function moviedb_clean_cast_name(string $name): string
     {
+        if (moviedb_is_release_shaped($name)) {
+            return '';
+        }
         // Collapse whitespace, drop wrapping punctuation the paste may carry.
         $collapsed = preg_replace('/\s+/u', ' ', trim($name));
         $name = trim($collapsed, " \t\n\r\0\x0B-_.,;:|/\\\"'()[]");
@@ -263,6 +281,8 @@ if (!function_exists('moviedb_save_cast_store')) {
     {
         $names = moviedb_without_blocked($names, $blocked ?? moviedb_load_cast_blocklist());
         $names = moviedb_without_male($names, $male ?? moviedb_load_male_names());
+        // A release string that got in before the harvest refused them
+        $names = array_values(array_filter($names, fn($n) => !moviedb_is_release_shaped((string) $n)));
         $merged = moviedb_merge_cast_names($names);
         // A failed write just means autocomplete forgets — never fail the caller.
         @file_put_contents(

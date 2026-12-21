@@ -54,6 +54,17 @@ check('clean: collapses whitespace', moviedb_clean_cast_name('  Angel   Long '),
 check('clean: strips wrapping punctuation', moviedb_clean_cast_name('(Lisa Ann),'), 'Lisa Ann');
 check('clean: rejects letterless input', moviedb_clean_cast_name('1080 - 720'), '');
 check('clean: rejects empty', moviedb_clean_cast_name('   '), '');
+check('clean: rejects a dotted release string',
+    moviedb_clean_cast_name('Jane.Fauxheart.Nora.Fauxley.Web.DL.1080p'), '');
+check('clean: rejects two words glued by a period', moviedb_clean_cast_name('Jane.Fauxheart'), '');
+check('clean: rejects a resolution beside a name', moviedb_clean_cast_name('Jane Fauxheart 1080p'), '');
+check('clean: rejects a frame size beside a name', moviedb_clean_cast_name('Jane Fauxheart 1280x720'), '');
+check('clean: keeps an abbreviation period', moviedb_clean_cast_name('Sami St. Faux'), 'Sami St. Faux');
+check('clean: keeps a glued honorific', moviedb_clean_cast_name('Mr.Fauxman'), 'Mr.Fauxman');
+check('clean: keeps a middle initial', moviedb_clean_cast_name('Jenna J. Faux'), 'Jenna J. Faux');
+check('clean: keeps a final initial', moviedb_clean_cast_name('Kylie G.'), 'Kylie G.');
+check('split: a release-shaped tail yields no names',
+    moviedb_split_cast_tail('Jane.Fauxheart.Nora.Fauxley.Web.DL.1080p'), []);
 check('clean: drops a leading "With"', moviedb_clean_cast_name('With Mira Quell'), 'Mira Quell');
 check('clean: drops "With" inside wrapping punctuation', moviedb_clean_cast_name('(with Mira Quell)'), 'Mira Quell');
 check('clean: keeps "With" that is not a prefix', moviedb_clean_cast_name('Mira Withers'), 'Mira Withers');
