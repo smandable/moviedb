@@ -1434,6 +1434,9 @@ check('dotted Web.DL ends the name',
 check('WEB-DL after a scene number',
     normalizeFileBaseName('Faux Movie Scene 2 WEB-DL'),
     'Faux Movie - Scene_2');
+check('FHD ends the name even when the cast before it is unknown',
+    normalizeFileBaseName('Faux.Movie.Scene.4.Nora.Fauxley.Zed.Fauxman.FHD.1080p'),
+    'Faux Movie - Scene_4 - Nora Fauxley Zed Fauxman');
 check('a title that merely contains "Web" is untouched',
     normalizeFileBaseName('Faux Web of Lies'),
     'Faux Web of Lies');

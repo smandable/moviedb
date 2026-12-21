@@ -844,7 +844,7 @@ if (!function_exists('trimReleaseJunk')) {
         // (e.g. "XXX Adventures", "Adventures in XXX") are preserved when no
         // quality marker follows.
         $name = preg_replace(
-            '/(?:\s*\bXXX\b\s+)?\b(?:2160p|4k|1080p|720p|480p|360p|DVDRip|h264|x264|WEBRip|WEB[\s\-]*DL|MP4|xvid|\d{3,4}x\d{3,4})\b.*/i',
+            '/(?:\s*\bXXX\b\s+)?\b(?:2160p|4k|1080p|720p|480p|360p|DVDRip|h264|x264|WEBRip|WEB[\s\-]*DL|FHD|MP4|xvid|\d{3,4}x\d{3,4})\b.*/i',
             '',
             $name
         );
