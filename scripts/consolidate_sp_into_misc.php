@@ -42,13 +42,18 @@ if (PHP_SAPI !== 'cli') {
  * run shows a wrong pairing.
  *
  * Safety: nothing is ever deleted or overwritten. "Trash" is a rename into
- * <sp>/.moviedb_trash/ (a hidden folder on that drive — empty it by hand).
+ * <sp>/moviedb_trash/ (an ordinary, visible folder on that drive — empty it
+ * by hand; the script never looks inside it).
  * A target name that already exists is skipped and reported. One run at a
  * time (lock file). Stops, rather than guesses, when either folder is not
  * mounted.
  */
 
 const VIDEO_RE = '/\.(mp4|mkv|wmv|avi|mov|m4v|mpg|mpeg|flv|webm|ts)$/i';
+
+// Where trashed files go, at the top of --sp. Visible on purpose, so it is
+// not forgotten; the listing skips it at the top of either drive.
+const TRASH_FOLDER = 'moviedb_trash';
 
 // First words that look like a series prefix but are not one:
 // "Bang.Trickery…" is not Bang Rammed, "babes.in.pornland…" is a movie.
@@ -74,13 +79,13 @@ if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
     exit(1);
 }
 
-/** Every video file under $root (hidden folders and symlinks skipped). */
+/** Every video file under $root (hidden folders, symlinks and the trash folder skipped). */
 function sp_misc_list(string $root): array
 {
     $out = [];
     $walk = function (string $dir) use (&$walk, &$out, $root) {
         foreach (@scandir($dir) ?: [] as $entry) {
-            if ($entry[0] === '.') {
+            if ($entry[0] === '.' || ($dir === $root && $entry === TRASH_FOLDER)) {
                 continue;
             }
             $path = "$dir/$entry";
@@ -155,7 +160,7 @@ $record = function (array $row) use ($log) {
     }
 };
 
-$trashDir = "$sp/.moviedb_trash";
+$trashDir = "$sp/" . TRASH_FOLDER;
 $trash = function (string $path) use ($trashDir): ?string {
     if (!is_dir($trashDir) && !mkdir($trashDir, 0755)) {
         return null;
