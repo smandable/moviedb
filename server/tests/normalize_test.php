@@ -1624,6 +1624,39 @@ check('a glued "#3" is never numbered again',
     moviedb_insert_volume_01('Faux Movie #3'),
     'Faux Movie #3');
 
+// --- a dotted download title's capitals are not the user's ---------------
+echo "\ndotted release titles in the edited (respectUserCasing) mode:\n";
+check('a dotted title is recognized',
+    [
+        moviedb_has_dotted_release_title('Faux.And.Cubs.Scene.1.Jane.Fauxheart.1080p'),
+        moviedb_has_dotted_release_title('Faux.Away.From.It.All'),
+        moviedb_has_dotted_release_title('Faux And Cubs.Scene.1.Jane.Fauxheart'),
+        moviedb_has_dotted_release_title('Faux And Cubs - Scene_1 - Jane St. Fauxheart'),
+        moviedb_has_dotted_release_title('Fauxtitle'),
+    ],
+    [true, true, false, false, false]);
+check('editing a row with a dotted title does not keep the release\'s capital "And"',
+    normalizeFileBaseName('Faux.And.Cubs.Scene.1.Jane.Fauxheart.1080p', true),
+    'Faux and Cubs - Scene_1 - Jane Fauxheart');
+check('... the same name the unedited row gets',
+    normalizeFileBaseName('Faux.And.Cubs.Scene.1.Jane.Fauxheart.1080p', true),
+    normalizeFileBaseName('Faux.And.Cubs.Scene.1.Jane.Fauxheart.1080p', false));
+check('... also with a comma typed into its cast',
+    normalizeFileBaseName('Faux.Away.From.It.All.Scene.5.Jane.Fauxheart, Kira.Mock.1080p', true),
+    normalizeFileBaseName('Faux.Away.From.It.All.Scene.5.Jane.Fauxheart, Kira.Mock.1080p', false));
+check('... and the result is a fixed point in both modes',
+    [
+        normalizeFileBaseName('Faux and Cubs - Scene_1 - Jane Fauxheart', true),
+        normalizeFileBaseName('Faux and Cubs - Scene_1 - Jane Fauxheart', false),
+    ],
+    ['Faux and Cubs - Scene_1 - Jane Fauxheart', 'Faux and Cubs - Scene_1 - Jane Fauxheart']);
+check('a title typed with spaces still keeps a capital the user chose',
+    normalizeFileBaseName('Faux Back To The Start - Scene_1', true),
+    'Faux Back To The Start - Scene_1');
+check('... which the unedited mode lowercases, as before',
+    normalizeFileBaseName('Faux Back To The Start - Scene_1', false),
+    'Faux Back to the Start - Scene_1');
+
 // --- what was dropped from a cast is reported (moviedb_cast_drops) --------
 // The rename modal says which names a proposal leaves out. Recording only:
 // the functions return exactly what they did before.

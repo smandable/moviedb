@@ -88,10 +88,37 @@ if (!function_exists('moviedb_cast_drops')) {
     }
 }
 
+if (!function_exists('moviedb_has_dotted_release_title')) {
+    /**
+     * True when the title (everything before the scene marker, or the whole
+     * name without one) is still in download form: words joined by periods,
+     * no spaces ("Cougars.And.Cubs.Scene.1…"). Such a title was not typed by
+     * the user — a release name capitalizes every word by convention — so
+     * its capitals are no one's casing choice. Asked BEFORE the periods are
+     * swept to spaces. A title with a space in it has been typed or already
+     * normalized ("The Neighbors (Penthouse).Scene.01…") and does not count.
+     */
+    function moviedb_has_dotted_release_title(string $base): bool
+    {
+        $title = trim(preg_split('/\bscene[\s._\-]*\d/i', $base, 2)[0]);
+        return preg_match('/\w\.\w/', $title) === 1 && preg_match('/\s/', $title) !== 1;
+    }
+}
+
 if (!function_exists('normalizeFileBaseName')) {
     function normalizeFileBaseName(string $base, bool $respectUserCasing = false, bool $keepCastDots = false): string
     {
         moviedb_cast_drops(null, '', true);
+
+        // respectUserCasing keeps a capital the user chose on a small word
+        // ("Back To The Start"). On a dotted download title the capitals are
+        // the release's, not the user's: editing such a row (adding a comma
+        // to its cast, say) turned "Cougars.And.Cubs" into "Cougars And
+        // Cubs", which the next scan flagged again as "Cougars and Cubs"
+        // (Sean, 2026-12-26). So that title is cased as an unedited one.
+        if ($respectUserCasing && moviedb_has_dotted_release_title($base)) {
+            $respectUserCasing = false;
+        }
 
         // Decided before basicFunctions sweeps the dots away: a release-style
         // dotted cast tail is the only shape dropCastJunkTail may touch, so
