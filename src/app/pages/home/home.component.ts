@@ -548,7 +548,13 @@ export class HomeComponent implements OnInit, OnDestroy {
       next: (response) => {
         if (!response.success) {
           console.error('Update failed:', response.error);
+          return;
         }
+        // ag-grid does not re-run its filter or sort after a cell edit, so a
+        // row whose new title no longer matched the search stayed in the
+        // results (and out of order) until the search was typed again. Only
+        // once the save has landed: a failed edit stays where it can be seen.
+        this.gridApi?.refreshClientSideRowModel('filter');
       },
       error: (error: Error) => {
         console.error('Update request failed:', error);

@@ -178,6 +178,76 @@ describe('HomeComponent', () => {
     });
   });
 
+  describe('editing a row the title filter found', () => {
+    // ag-grid does not re-run its filter after a cell edit, so a row whose
+    // new title no longer matched the search stayed in the results until the
+    // search was typed again. Rendered with the real grid: that is the
+    // behaviour under test.
+    const waitFor = async (check: () => boolean): Promise<void> => {
+      for (let i = 0; i < 100 && !check(); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    };
+    const api = () => (component as unknown as { gridApi?: GridApi<Movie> }).gridApi;
+    const shownTitles = (): string[] => {
+      const titles: string[] = [];
+      api()!.forEachNodeAfterFilterAndSort((node) => titles.push(node.data!.title));
+      return titles;
+    };
+    const searchTitles = async (text: string): Promise<void> => {
+      vi.spyOn(movieService, 'getAllMovies').mockReturnValue(of([
+        ...mockMovies,
+        { ...mockMovies[0], id: 3, title: 'Movie Night' },
+      ]));
+      fixture.detectChanges();
+      await waitFor(() => !!api() && api()!.getDisplayedRowCount() === 3);
+      await api()!.setColumnFilterModel('title', { filterType: 'text', type: 'contains', filter: text });
+      api()!.onFilterChanged();
+      // The grid calls its handlers a tick later: wait for the page's own
+      // "sort by title while searching" to land.
+      await waitFor(() => api()!.getColumnState().some((c) => c.colId === 'title' && c.sort === 'asc'));
+    };
+    /** Commit a title edit the way the grid's editor does, and let the save's handler run. */
+    const editTitle = async (id: string, title: string): Promise<void> => {
+      api()!.getRowNode(id)!.setDataValue('title', title);
+      await waitFor(() => vi.mocked(movieService.updateRow).mock.calls.length > 0);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    };
+
+    it('drops the row from the results once its saved title no longer matches', async () => {
+      vi.spyOn(movieService, 'updateRow').mockReturnValue(of({ success: true }));
+      await searchTitles('Movie');
+      expect(shownTitles()).toEqual(['Another Movie', 'Movie Night', 'Test Movie']);
+
+      await editTitle('2', 'Another Film');
+
+      expect(movieService.updateRow).toHaveBeenCalledWith(2, 'title', 'Another Film');
+      expect(shownTitles()).toEqual(['Movie Night', 'Test Movie']);
+      expect(component.resultsCount).toBe(2);
+    });
+
+    it('keeps a row that still matches, moved to where its new title sorts', async () => {
+      vi.spyOn(movieService, 'updateRow').mockReturnValue(of({ success: true }));
+      await searchTitles('Movie');
+
+      await editTitle('2', 'Zebra Movie');
+
+      expect(shownTitles()).toEqual(['Movie Night', 'Test Movie', 'Zebra Movie']);
+    });
+
+    it('leaves the results alone when the save fails', async () => {
+      vi.spyOn(movieService, 'updateRow').mockReturnValue(throwError(() => new Error('nope')));
+      vi.spyOn(window, 'alert').mockReturnValue(undefined);
+      vi.spyOn(console, 'error').mockReturnValue(undefined);
+      await searchTitles('Movie');
+
+      await editTitle('2', 'Another Film');
+
+      // still listed, so the unsaved edit can be seen and retried
+      expect(shownTitles().length).toBe(3);
+    });
+  });
+
   describe('actions column', () => {
     const renderActions = (movie: object): HTMLElement => {
       const col = component.columnDefs.find((c) => c.colId === 'actions')!;
