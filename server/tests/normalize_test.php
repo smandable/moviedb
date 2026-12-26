@@ -1506,41 +1506,56 @@ check('with the catalog emptied again',
 
 echo "\nmale performers dropped from the cast (injected list):\n";
 $men = ['John Fauxman', 'Nat Fauxman', 'Mr. Fauxpete', 'Fauxlon'];
+// The cast file as these checks see it (never the live one): a one-word
+// entry that is part of one of its names stays with that name.
+$menVocab = ['Jane Fauxheart', 'Kira Mock', 'Fauxlon Mock King'];
 check('a listed man leaves the cast',
-    dropMaleCastNames('Movie - Scene_2 - John Fauxman, Jane Fauxheart', $men),
+    dropMaleCastNames('Movie - Scene_2 - John Fauxman, Jane Fauxheart', $men, $menVocab),
     'Movie - Scene_2 - Jane Fauxheart');
 check('... also when no comma separates him from her',
-    dropMaleCastNames('Movie - Scene_3 - Nat Fauxman Jane Fauxheart', $men),
+    dropMaleCastNames('Movie - Scene_3 - Nat Fauxman Jane Fauxheart', $men, $menVocab),
     'Movie - Scene_3 - Jane Fauxheart');
 check('only men: the scene is cast-less again',
-    dropMaleCastNames('Movie - Scene_4 - John Fauxman Nat Fauxman', $men),
+    dropMaleCastNames('Movie - Scene_4 - John Fauxman Nat Fauxman', $men, $menVocab),
     'Movie - Scene_4');
 check('periods and case are ignored',
-    dropMaleCastNames('Movie - Scene_1 - jane fauxheart, MR FAUXPETE', $men),
+    dropMaleCastNames('Movie - Scene_1 - jane fauxheart, MR FAUXPETE', $men, $menVocab),
     'Movie - Scene_1 - jane fauxheart');
 check('a dangling "With" goes with him',
-    dropMaleCastNames('Movie - Scene_1 - Jane Fauxheart With John Fauxman', $men),
+    dropMaleCastNames('Movie - Scene_1 - Jane Fauxheart With John Fauxman', $men, $menVocab),
     'Movie - Scene_1 - Jane Fauxheart');
 check('a one-word entry matches a whole comma part',
-    dropMaleCastNames('Movie - Scene_1 - Jane Fauxheart, Fauxlon', $men),
+    dropMaleCastNames('Movie - Scene_1 - Jane Fauxheart, Fauxlon', $men, $menVocab),
     'Movie - Scene_1 - Jane Fauxheart');
-check('... never a word of a longer name',
-    dropMaleCastNames('Movie - Scene_1 - Fauxlon Fauxheart', $men),
-    'Movie - Scene_1 - Fauxlon Fauxheart');
+check('... and goes from inside an unseparated run too',
+    dropMaleCastNames('Movie - Scene_1 - Fauxlon Jane Fauxheart Kira Mock', $men, $menVocab),
+    'Movie - Scene_1 - Jane Fauxheart Kira Mock');
+check('... wherever he stands in it',
+    dropMaleCastNames('Movie - Scene_1 - Jane Fauxheart Fauxlon Kira Mock', $men, $menVocab),
+    'Movie - Scene_1 - Jane Fauxheart Kira Mock');
+check('... even beside a word the cast file does not know',
+    dropMaleCastNames('Movie - Scene_1 - Fauxlon Newbie Person', $men, $menVocab),
+    'Movie - Scene_1 - Newbie Person');
+check('... but a cast-file name that contains the word keeps it',
+    dropMaleCastNames('Movie - Scene_1 - Fauxlon Mock King, Jane Fauxheart', $men, $menVocab),
+    'Movie - Scene_1 - Fauxlon Mock King, Jane Fauxheart');
+check('... also in the middle of a run',
+    dropMaleCastNames('Movie - Scene_1 - Jane Fauxheart Fauxlon Mock King', $men, $menVocab),
+    'Movie - Scene_1 - Jane Fauxheart Fauxlon Mock King');
 check('a longer surname is someone else',
-    dropMaleCastNames('Movie - Scene_1 - John Fauxmanson', $men),
+    dropMaleCastNames('Movie - Scene_1 - John Fauxmanson', $men, $menVocab),
     'Movie - Scene_1 - John Fauxmanson');
 check('the title is never read',
-    dropMaleCastNames('John Fauxman - Scene_1 - Jane Fauxheart', $men),
+    dropMaleCastNames('John Fauxman - Scene_1 - Jane Fauxheart', $men, $menVocab),
     'John Fauxman - Scene_1 - Jane Fauxheart');
 check('nothing listed: typed input comes back untouched',
-    dropMaleCastNames('Movie - Scene_1 - Jane Fauxheart, ', $men),
+    dropMaleCastNames('Movie - Scene_1 - Jane Fauxheart, ', $men, $menVocab),
     'Movie - Scene_1 - Jane Fauxheart, ');
 check('an empty list changes nothing',
     dropMaleCastNames('Movie - Scene_2 - John Fauxman, Jane Fauxheart', []),
     'Movie - Scene_2 - John Fauxman, Jane Fauxheart');
 check('dropping is a fixed point',
-    dropMaleCastNames(dropMaleCastNames('Movie - Scene_2 - John Fauxman, Jane Fauxheart', $men), $men),
+    dropMaleCastNames(dropMaleCastNames('Movie - Scene_2 - John Fauxman, Jane Fauxheart', $men, $menVocab), $men, $menVocab),
     'Movie - Scene_2 - Jane Fauxheart');
 
 echo "\nproposing \"# 01\" for an unnumbered title with numbered volumes:\n";
@@ -1619,14 +1634,17 @@ $dropsOf = function (callable $run): array {
     return moviedb_cast_drops();
 };
 check('a listed man is reported, in the words the name had',
-    $dropsOf(fn() => dropMaleCastNames('Movie - Scene_2 - john fauxman, Jane Fauxheart', $men)),
+    $dropsOf(fn() => dropMaleCastNames('Movie - Scene_2 - john fauxman, Jane Fauxheart', $men, $menVocab)),
     [['text' => 'john fauxman', 'reason' => 'male']]);
 check('every listed man in the cast is reported',
-    $dropsOf(fn() => dropMaleCastNames('Movie - Scene_4 - John Fauxman Nat Fauxman', $men)),
+    $dropsOf(fn() => dropMaleCastNames('Movie - Scene_4 - John Fauxman Nat Fauxman', $men, $menVocab)),
     [['text' => 'John Fauxman', 'reason' => 'male'], ['text' => 'Nat Fauxman', 'reason' => 'male']]);
 check('nothing is reported when no listed man is in the cast',
-    $dropsOf(fn() => dropMaleCastNames('Movie - Scene_1 - Fauxlon Fauxheart', $men)),
+    $dropsOf(fn() => dropMaleCastNames('Movie - Scene_1 - Fauxlon Mock King', $men, $menVocab)),
     []);
+check('a one-word entry dropped from inside a run is reported',
+    $dropsOf(fn() => dropMaleCastNames('Movie - Scene_1 - Fauxlon Jane Fauxheart', $men, $menVocab)),
+    [['text' => 'Fauxlon', 'reason' => 'male']]);
 check('an unknown name after a known one is reported',
     $dropsOf(fn() => dropCastJunkTail('Movie - Scene_1 - Jane Fauxheart Newbie Person', $vocab)),
     [['text' => 'Newbie Person', 'reason' => 'unknown']]);
@@ -1649,8 +1667,8 @@ check('... or when every part is a known name',
     $dropsOf(fn() => dropCastJunkTail('Movie - Scene_1 - Jane Fauxheart, Kira Mock', $vocab)),
     []);
 check('each normalizeFileBaseName call starts a new list',
-    (function () use ($men) {
-        dropMaleCastNames('Movie - Scene_2 - John Fauxman, Jane Fauxheart', $men);
+    (function () use ($men, $menVocab) {
+        dropMaleCastNames('Movie - Scene_2 - John Fauxman, Jane Fauxheart', $men, $menVocab);
         normalizeFileBaseName('Plain Faux Title');
         return moviedb_cast_drops();
     })(),

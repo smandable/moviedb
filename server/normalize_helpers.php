@@ -1397,13 +1397,21 @@ if (!function_exists('dropMaleCastNames')) {
      *   "Scene_3 - Nat Fauxman Jane Doe"     → "Scene_3 - Jane Doe"
      *   "Scene_4 - John Fauxman, Nat Fauxman" → "Scene_4"  (back to Add Cast)
      *
-     * A one-word entry only matches a whole comma part: inside a longer
-     * part a single word is too likely to be half of someone else's name.
+     * A one-word entry ("Fauxlon") goes wherever it stands in the cast,
+     * including inside an unseparated run ("Scene_2 - Fauxlon Jane Doe Kira
+     * Mock" → "Jane Doe Kira Mock") — Sean, 2026-12-26: a listed man is a
+     * listed man. Until then it only matched a whole comma part, so a
+     * dotted release name kept him and, with an unknown word leading the
+     * run, the names behind him were never split. The one guard: a word
+     * that belongs to a cast-file name of 2+ words starting there stays
+     * with it ("Fauxlon Mock King", $vocab as for castDesquash). A woman
+     * not yet in the cast file whose name contains a one-word entry loses
+     * that word; the rename modal says so (moviedb_cast_drops).
      * A "with"/"and" left dangling by the removal goes with it. Nothing but
      * the cast segment is read, and a name with no listed performer in it
      * comes back byte-for-byte (typed input mid-keystroke included).
      */
-    function dropMaleCastNames(string $fileName, ?array $male = null): string
+    function dropMaleCastNames(string $fileName, ?array $male = null, ?array $vocab = null): string
     {
         static $stored = null;
         if ($male === null) {
@@ -1435,6 +1443,7 @@ if (!function_exists('dropMaleCastNames')) {
         $before = substr($fileName, 0, $offset);
         $after = substr($fileName, $offset);
 
+        [, , $fullNames, $dotRestore] = moviedb_cast_squash_map($vocab);
         $kept = [];
         $dropped = false;
         foreach (preg_split('/\s*,\s*/', $after) as $part) {
@@ -1444,14 +1453,22 @@ if (!function_exists('dropMaleCastNames')) {
             $partDropped = false;
             for ($i = 0; $i < $count;) {
                 $hit = 0;
-                for ($len = min($maxWords, $count - $i); $len >= 1; $len--) {
-                    if ($len === 1 && $count !== 1) {
-                        break; // a single word only as the whole part
-                    }
+                for ($len = min($maxWords, $count - $i); $len >= 2; $len--) {
                     if (isset($keys[moviedb_male_name_key(implode(' ', array_slice($words, $i, $len)))])) {
                         $hit = $len;
                         break;
                     }
+                }
+                if (!$hit && $count > 1
+                    && ($known = moviedb_match_cast_name_at($words, $i, $fullNames, $dotRestore)) !== null) {
+                    // A cast-file name starts here: its words are hers, even
+                    // one that is also a one-word male entry.
+                    array_push($rest, ...array_slice($words, $i, $known[0]));
+                    $i += $known[0];
+                    continue;
+                }
+                if (!$hit && isset($keys[moviedb_male_name_key($words[$i])])) {
+                    $hit = 1;
                 }
                 if ($hit) {
                     moviedb_cast_drops(implode(' ', array_slice($words, $i, $hit)), 'male');
