@@ -348,6 +348,13 @@
                 <span class="flex-grow-1 text-muted">{{ name }}</span>
                 <a
                   href="#"
+                  class="small me-3 cast-male-not-male"
+                  title="Not a man: take it off this list and put it back in the vocabulary"
+                  (click)="$event.preventDefault(); notMale(name)"
+                  >not male</a
+                >
+                <a
+                  href="#"
                   class="small cast-male-remove"
                   title="Take it off this list (it is not put back in the vocabulary)"
                   (click)="$event.preventDefault(); unmarkMale(name)"

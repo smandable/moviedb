@@ -58,6 +58,7 @@ export interface CastNamesResponse {
   /** Male performers: never stored, dropped from the cast of proposed filenames. */
   male?: string[];
   markedMale?: string;
+  /** The entry 'unmarkMale' removed — or the one an 'add' took off the male list. */
   unmarkedMale?: string;
 }
 

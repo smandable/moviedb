@@ -852,6 +852,55 @@ describe('SettingsComponent', () => {
       expect(component.castMale).toEqual(['Marlon Vexley']);
       expect(component.newMaleName).toBe('');
     });
+
+    it('"not male" takes a name off the list and into the vocabulary in one click', () => {
+      flushInit({}, ['Anna Example']);
+      component.castMale = ['Tobin Quarry', 'Wren Halloway'];
+      component.castMaleExpanded = true;
+      component.newName = 'half-typed';
+      fixture.detectChanges();
+      const el: HTMLElement = fixture.nativeElement;
+
+      el.querySelectorAll<HTMLElement>('.cast-male-not-male')[1].click();
+
+      // The vocabulary's own add: the server takes an added name off the male list
+      const req = httpMock.expectOne(manageUrl);
+      expect(req.request.body).toEqual({ action: 'add', name: 'Wren Halloway' });
+      req.flush({
+        names: ['Anna Example', 'Wren Halloway'],
+        blocked: [],
+        male: ['Tobin Quarry'],
+        added: 'Wren Halloway',
+        unmarkedMale: 'Wren Halloway',
+      });
+
+      expect(component.castMale).toEqual(['Tobin Quarry']);
+      expect(component.castNames).toEqual(['Anna Example', 'Wren Halloway']);
+      expect(component.castStatus).toBe('“Wren Halloway” is back in the vocabulary, no longer listed as male.');
+      // a click in the male list leaves the Add box's text alone
+      expect(component.newName).toBe('half-typed');
+      fixture.detectChanges();
+      expect(el.querySelectorAll('.cast-male-not-male').length).toBe(1);
+    });
+
+    it('says so when a name typed into Add was listed as male', () => {
+      flushInit({}, ['Anna Example']);
+      component.castMale = ['Wren Halloway'];
+      component.newName = 'Wren Halloway';
+      component.addName();
+
+      httpMock.expectOne(manageUrl).flush({
+        names: ['Anna Example', 'Wren Halloway'],
+        blocked: [],
+        male: [],
+        added: 'Wren Halloway',
+        unmarkedMale: 'Wren Halloway',
+      });
+
+      expect(component.castStatus).toBe('Added “Wren Halloway” (was listed as male).');
+      expect(component.castMale).toEqual([]);
+      expect(component.newName).toBe('');
+    });
   });
 
   describe('deleted names', () => {

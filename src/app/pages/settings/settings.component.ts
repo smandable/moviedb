@@ -455,8 +455,21 @@ export class SettingsComponent implements OnInit, OnDestroy {
     if (!name) {
       return;
     }
+    this.addToVocabulary(name, false);
+  }
+
+  /**
+   * The male list's "not male": one click takes the name off that list and
+   * puts it in the vocabulary. It is the same request as typing the name
+   * into "Add a name…" — the server's add takes a name off the male list.
+   */
+  notMale(name: string): void {
+    this.addToVocabulary(name, true);
+  }
+
+  private addToVocabulary(name: string, fromMaleList: boolean): void {
     this.settingsService.addCastName(name).subscribe({
-      next: ({ names, added, blocked, male }) => {
+      next: ({ names, added, blocked, male, unmarkedMale }) => {
         // The server echoes the spelling the store KEPT, which for a name that
         // already existed in another casing is not the one just typed. Say so,
         // rather than claiming an add that didn't happen — the differing casing
@@ -470,12 +483,19 @@ export class SettingsComponent implements OnInit, OnDestroy {
         this.castMale = male ?? this.castMale;
         // A later write replaces the backup "Forget all" would undo from
         this.castBlockedForgotten = 0;
-        this.newName = '';
-        this.castStatus = added
-          ? alreadyListed
-            ? `Already listed as “${added}”.`
-            : `Added “${added}”.`
-          : '';
+        if (!fromMaleList) {
+          this.newName = '';
+        }
+        // Say when the name came off the male list: a plain "Added" hides
+        // that the normalizer has just stopped dropping it from filenames.
+        const wasMale = unmarkedMale ? ' (was listed as male)' : '';
+        this.castStatus = !added
+          ? ''
+          : fromMaleList
+            ? `“${added}” is back in the vocabulary, no longer listed as male.`
+            : alreadyListed
+              ? `Already listed as “${added}”${wasMale}.`
+              : `Added “${added}”${wasMale}.`;
         this.cdr.markForCheck();
       },
       error: (err: Error) => {

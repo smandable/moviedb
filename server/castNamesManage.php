@@ -15,6 +15,7 @@
  * POST { action: 'undoForget' }                -> { names, blocked, restored: n }
  * POST { action: 'markMale', name }            -> { names, blocked, male, markedMale }
  * POST { action: 'unmarkMale', name }          -> { names, blocked, male, unmarkedMale }
+ *   ('add' carries unmarkedMale too when the name it added was on the male list)
  *
  * Deleting is permanent: the name joins the blocklist
  * (server/cast_names_blocked.json), which every store write honours, so
@@ -87,17 +88,26 @@ switch ($action) {
         }
         // Typing a blocked name back in is the way to un-delete it — and a
         // name typed in by hand is wanted, so it leaves the male list too
+        // (the list is written only when it changes, so its .bak stays the
+        // copy from before the last real edit)
         moviedb_unblock_cast_name($clean);
-        moviedb_save_male_names(moviedb_without_male(moviedb_load_male_names(), [$clean]));
+        $maleBefore = moviedb_load_male_names();
+        $maleAfter = moviedb_without_male($maleBefore, [$clean]);
+        $wasMale = array_values(array_diff($maleBefore, $maleAfter));
+        if ($wasMale) {
+            moviedb_save_male_names($maleAfter);
+        }
         $names = moviedb_save_cast_store(moviedb_add_cast_name($names, $raw));
         // Echo the spelling the STORE holds, not the one that was typed. Adding
         // a name that already exists in another casing keeps the stored spelling
         // (add isn't authoritative about casing — rename is), and the old code
         // echoed the typed casing anyway, so the Settings page said
         // 'Added "Marla Vex"' beside a list still reading "marla vex".
+        // unmarkedMale: the male-list entry this add took off, so the page
+        // can say the name was listed as male rather than a plain "Added".
         echo moviedb_cast_manage_body($names, [
             'added' => moviedb_stored_cast_name($names, $clean) ?: $clean,
-        ]);
+        ] + ($wasMale ? ['unmarkedMale' => $wasMale[0]] : []));
         break;
 
     case 'rename':
