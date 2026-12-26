@@ -175,6 +175,23 @@ export class FileNormalizationModalComponent implements OnInit, OnDestroy {
    */
   private castDotsTyped = new Set<NormalizedFile>();
 
+  /**
+   * Rows whose New Filename was typed by hand on the Files to Normalize tab.
+   * A typed name is the rename target exactly as typed — it is not run
+   * through the normalizer, which is the point: this is where a proposal the
+   * normalizer got wrong is corrected. While a row is here a preview response
+   * never replaces its name; editing the working name (or a cast) hands the
+   * row back to the normalizer, and so does emptying the box.
+   */
+  private manualNewNames = new Set<NormalizedFile>();
+
+  /**
+   * Raw text in a row's New Filename box while it is being typed in, so the
+   * box never rewrites itself mid-keystroke (the stored name is trimmed and
+   * loses a typed extension). Cleared on blur and on rename success.
+   */
+  private newNameDrafts = new Map<NormalizedFile, string>();
+
   private destroyed = false;
 
   /** The row whose name input currently has focus, if any. */
@@ -258,6 +275,9 @@ export class FileNormalizationModalComponent implements OnInit, OnDestroy {
    */
   onWorkingNameChange(file: NormalizedFile): void {
     file.userEdited = true;
+    // The working name is the normalizer's input: editing it takes the row
+    // back from a hand-typed New Filename.
+    this.manualNewNames.delete(file);
 
     const existing = this.previewTimers.get(file);
     if (existing) {
@@ -307,6 +327,10 @@ export class FileNormalizationModalComponent implements OnInit, OnDestroy {
       next: ({ normalized }) => {
         // Ignore stale responses if the user kept typing.
         if ((file.workingBaseName ?? originalBase).trim() !== workingBase) {
+          return;
+        }
+        // A New Filename typed by hand since the request went out stands.
+        if (this.manualNewNames.has(file)) {
           return;
         }
 
@@ -389,6 +413,62 @@ export class FileNormalizationModalComponent implements OnInit, OnDestroy {
     }
     const tail = (file.workingBaseName ?? '').match(DANGLING_TAIL)?.[0] ?? '';
     return tail && !base.endsWith(tail) ? base + tail : base;
+  }
+
+  /** What a row's New Filename box shows: the text being typed, else the pending name. */
+  newNameInputValue(file: NormalizedFile): string {
+    return (
+      this.newNameDrafts.get(file) ??
+      (file.needsNormalization ? this.previewBaseName(file) : '')
+    );
+  }
+
+  /**
+   * A New Filename typed by hand: it becomes the rename target as typed
+   * (trimmed, the file's own extension kept), with no normalization. Typing
+   * the name the file already has means "leave it", like an empty box.
+   */
+  onNewNameChange(file: NormalizedFile, text: string): void {
+    this.newNameDrafts.set(file, text ?? '');
+    this.manualNewNames.add(file);
+    // A preview of the working name still waiting to be asked for would
+    // only be thrown away.
+    const pending = this.previewTimers.get(file);
+    if (pending) {
+      clearTimeout(pending);
+      this.previewTimers.delete(file);
+    }
+
+    const typed = this.fullNameFromTyped(file, text ?? '');
+    file.newFileName = typed === file.originalFileName ? '' : typed;
+    file.needsNormalization = !!file.newFileName;
+  }
+
+  /**
+   * Leaving the box snaps it to the stored name. Left EMPTY, it goes back to
+   * the normalizer's suggestion — the way to undo a hand-typed name.
+   */
+  onNewNameBlur(file: NormalizedFile): void {
+    const draft = this.newNameDrafts.get(file);
+    this.newNameDrafts.delete(file);
+    if (draft !== undefined && draft.trim() === '') {
+      this.manualNewNames.delete(file);
+      this.recomputePreview(file);
+    }
+  }
+
+  /** The full file name for text typed into a New Filename box ('' when blank). */
+  private fullNameFromTyped(file: NormalizedFile, text: string): string {
+    const extension = file.fileExtension;
+    let base = text.trim();
+    // The box shows base names; a typed extension must not be doubled.
+    if (extension && base.toLowerCase().endsWith(`.${extension.toLowerCase()}`)) {
+      base = base.slice(0, -(extension.length + 1)).trim();
+    }
+    if (!base) {
+      return '';
+    }
+    return extension ? `${base}.${extension}` : base;
   }
 
   /**
@@ -1061,6 +1141,8 @@ export class FileNormalizationModalComponent implements OnInit, OnDestroy {
         // now carries a cast name, and let its input show the on-disk truth.
         this.castEdited.delete(file);
         this.castDrafts.delete(file);
+        this.manualNewNames.delete(file);
+        this.newNameDrafts.delete(file);
       } else {
         failed++;
         file.renameError = result.status;

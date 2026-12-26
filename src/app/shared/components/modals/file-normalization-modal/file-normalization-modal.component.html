@@ -78,27 +78,39 @@
               />
             </td>
 
-            <!-- LEFT: working base -->
+            <!-- LEFT: working base. One line whatever its length, so a long
+                 download name scrolls sideways instead of making the row taller -->
             <td class="working-name-cell">
-              <textarea
-                class="form-control form-control-sm working-name-input"
-                rows="1"
+              <input
+                type="text"
+                class="form-control form-control-sm name-line-input working-line-input"
                 [(ngModel)]="file.workingBaseName"
                 (ngModelChange)="onWorkingNameChange(file)"
                 (focus)="onNameFocus(file)"
                 (blur)="onNameBlur(file)"
-                appAutoGrow
-              ></textarea>
+                [title]="file.workingBaseName ?? ''"
+                spellcheck="false"
+                autocomplete="off"
+              />
               <div *ngIf="subfolderOf(file) as sub" class="small text-muted subfolder">
                 in {{ sub }}/
               </div>
             </td>
 
-            <!-- RIGHT: only shown when it actually differs -->
-            <td class="align-middle">
-              <ng-container *ngIf="file.needsNormalization">
-                {{ previewBaseName(file) }}
-              </ng-container>
+            <!-- RIGHT: the name the file will get — empty when no rename is
+                 pending. Typing here sets it by hand (onNewNameChange) -->
+            <td class="working-name-cell">
+              <input
+                type="text"
+                class="form-control form-control-sm name-line-input new-name-input"
+                [ngModel]="newNameInputValue(file)"
+                (ngModelChange)="onNewNameChange(file, $event)"
+                (blur)="onNewNameBlur(file)"
+                title="The name this file will get. Type here to set it yourself: a typed name is used exactly as typed. Empty the box to get the suggested name back."
+                aria-label="New filename"
+                spellcheck="false"
+                autocomplete="off"
+              />
               <div
                 *ngIf="newNameLength(file) > maxFileNameLength"
                 class="text-danger small"

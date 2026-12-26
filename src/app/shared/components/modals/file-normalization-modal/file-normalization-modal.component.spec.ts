@@ -3,7 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { DbTitleUpdatesModalComponent } from '@modals/db-title-updates-modal/db-title-updates-modal.component';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { FileNormalizationModalComponent } from './file-normalization-modal.component';
 import { FileService, NormalizedFile } from '@services/file.service';
 
@@ -238,6 +238,174 @@ describe('FileNormalizationModalComponent', () => {
       await vi.advanceTimersByTimeAsync(250);
 
       expect(spy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Files to Normalize name boxes (rendered)', () => {
+    // The list is set BEFORE the fixture's first change detection, which runs
+    // ngOnInit and renders it.
+    const show = async (files: NormalizedFile[]) => {
+      component.files = files;
+      fixture.detectChanges();
+      await fixture.whenStable(); // ngModel writes its value a microtask later
+    };
+    const box = (selector: string, row = 0) =>
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>(selector)[row];
+
+    it('shows both names in one-line boxes: the name on disk and the pending one', async () => {
+      const longName = `${'Faux.Movie.Scene.01.Jane.Fauxheart.'.repeat(6)}1080p`;
+      await show([makeFile({ originalFileName: `${longName}.mp4`, newFileName: 'Faux Movie - Scene_1.mp4' })]);
+
+      expect(box('.working-line-input').value).toBe(longName);
+      expect(box('.new-name-input').value).toBe('Faux Movie - Scene_1');
+      // an <input> cannot wrap, so a long name never makes its row taller
+      expect((fixture.nativeElement as HTMLElement).querySelector('.normalize-table textarea')).toBeNull();
+      expect(box('.working-line-input').scrollWidth).toBeGreaterThan(box('.working-line-input').clientWidth);
+      expect(box('.working-line-input').offsetHeight).toBe(box('.new-name-input').offsetHeight);
+    });
+
+    it('leaves the New Filename box empty when no rename is pending', async () => {
+      await show([makeFile({ originalFileName: 'The Matrix.mp4', newFileName: '', needsNormalization: false })]);
+      expect(box('.new-name-input').value).toBe('');
+    });
+
+    it('uses a name typed into New Filename exactly as typed, without asking the normalizer', async () => {
+      const spy = vi.spyOn(fileService, 'normalizeName').mockReturnValue(of({ normalized: 'Ignored' }));
+      const file = makeFile();
+      await show([file]);
+
+      const input = box('.new-name-input');
+      input.value = 'the MATRIX (uncut)';
+      input.dispatchEvent(new Event('input'));
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(file.newFileName).toBe('the MATRIX (uncut).mp4');
+      expect(file.needsNormalization).toBe(true);
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Files to Normalize name boxes', () => {
+    // See onWorkingNameChange: let the first change detection (ngOnInit)
+    // happen before a test arranges its rows and advances the clock.
+    beforeEach(() => {
+      fixture.detectChanges();
+    });
+
+    it('does not double a typed extension, and treats the on-disk name as "leave it"', () => {
+      const file = makeFile({ originalFileName: 'the.matrix.MP4', fileExtension: 'MP4' });
+      component.files = [file];
+
+      component.onNewNameChange(file, '  Matrix Reloaded.mp4 ');
+      expect(file.newFileName).toBe('Matrix Reloaded.MP4');
+
+      component.onNewNameChange(file, 'the.matrix');
+      expect(file.newFileName).toBe('');
+      expect(file.needsNormalization).toBe(false);
+    });
+
+    it('keeps what is being typed in the box, and snaps to the stored name on blur', () => {
+      const file = makeFile();
+      component.files = [file];
+
+      component.onNewNameChange(file, 'Matrix ');
+      expect(component.newNameInputValue(file)).toBe('Matrix ');
+      expect(file.newFileName).toBe('Matrix.mp4');
+
+      component.onNewNameBlur(file);
+      expect(component.newNameInputValue(file)).toBe('Matrix');
+    });
+
+    it('is not replaced by a working-name preview that was pending or in flight', async () => {
+      const response = new Subject<{ normalized: string }>();
+      const spy = vi.spyOn(fileService, 'normalizeName').mockReturnValue(response);
+      const file = makeFile({ workingBaseName: 'the matrix' });
+      component.files = [file];
+
+      // in flight: asked for, not yet answered
+      component.onWorkingNameChange(file);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(spy).toHaveBeenCalledTimes(1);
+      // pending: still inside the debounce window
+      component.onWorkingNameChange(file);
+
+      component.onNewNameChange(file, 'My Own Name');
+      response.next({ normalized: 'The Matrix' });
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(file.newFileName).toBe('My Own Name.mp4');
+    });
+
+    it('hands the row back to the normalizer when the working name is edited', async () => {
+      vi.spyOn(fileService, 'normalizeName').mockReturnValue(of({ normalized: 'The Matrix Reloaded' }));
+      const file = makeFile({ workingBaseName: 'the matrix' });
+      component.files = [file];
+      component.onNewNameChange(file, 'My Own Name');
+      component.onNewNameBlur(file);
+
+      file.workingBaseName = 'the matrix reloaded';
+      component.onWorkingNameChange(file);
+      await vi.advanceTimersByTimeAsync(250);
+
+      expect(file.newFileName).toBe('The Matrix Reloaded.mp4');
+    });
+
+    it('brings the suggested name back when the box is emptied and left', () => {
+      const spy = vi.spyOn(fileService, 'normalizeName').mockReturnValue(of({ normalized: 'The Matrix' }));
+      const file = makeFile({ workingBaseName: 'the.matrix' });
+      component.files = [file];
+
+      component.onNewNameChange(file, 'My Own Name');
+      component.onNewNameChange(file, '');
+      expect(file.newFileName).toBe('');
+      expect(file.needsNormalization).toBe(false);
+
+      component.onNewNameBlur(file);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(file.newFileName).toBe('The Matrix.mp4');
+      expect(file.needsNormalization).toBe(true);
+    });
+
+    it('leaving the box without typing changes nothing', () => {
+      const spy = vi.spyOn(fileService, 'normalizeName');
+      const file = makeFile();
+      component.files = [file];
+      component.onNewNameBlur(file);
+      expect(spy).not.toHaveBeenCalled();
+      expect(file.newFileName).toBe('The Matrix.mp4');
+    });
+
+    it('renames to the typed name, after which the row is the normalizer\'s again', async () => {
+      const file = makeFile({ originalFileName: 'the.matrix.mp4' });
+      const other = makeFile({ originalFileName: 'b scene_1.mp4', newFileName: 'B - Scene_1.mp4' });
+      component.files = [file, other];
+      component.onNewNameChange(file, 'My Own Name');
+
+      // The rows are sent by reference and cleared on success, so note the
+      // names at the moment of the call.
+      let sent: string[] = [];
+      vi.spyOn(fileService, 'renameTheFilesToNormalize').mockImplementation((files) => {
+        sent = files.map((f) => f.newFileName);
+        return of({
+          results: [
+            { originalFileName: 'the.matrix.mp4', newFileName: 'My Own Name.mp4', status: 'Renamed successfully' },
+          ],
+        });
+      });
+      component.renameFiles();
+
+      expect(sent).toEqual(['My Own Name.mp4', 'B - Scene_1.mp4']);
+      expect(file.originalFileName).toBe('My Own Name.mp4');
+      expect(file.workingBaseName).toBe('My Own Name');
+      expect(component.newNameInputValue(file)).toBe('');
+
+      // no longer pinned: a preview may fill the column again
+      vi.spyOn(fileService, 'normalizeName').mockReturnValue(of({ normalized: 'My Own Name Two' }));
+      file.workingBaseName = 'my own name two';
+      component.onWorkingNameChange(file);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(file.newFileName).toBe('My Own Name Two.mp4');
     });
   });
 

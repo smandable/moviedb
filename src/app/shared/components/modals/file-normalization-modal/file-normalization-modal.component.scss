@@ -143,6 +143,28 @@
     box-shadow: none;
   }
 
+  // Files to Normalize: each name is one line whatever its length, so a long
+  // download name can't make its row (and the name beside it) taller. A name
+  // wider than its column scrolls sideways inside the box.
+  .name-line-input {
+    width: 100%;
+    min-height: 0;
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 0.25rem;
+    margin: 0;
+    line-height: 1.3;
+    font-size: inherit;
+  }
+
+  .name-line-input:focus {
+    outline: 1px solid #0d6efd;
+    border-radius: 2px;
+    background-color: #fff;
+    box-shadow: none;
+  }
+
   /* checkbox alignment we had before */
   td.align-middle input[type="checkbox"] {
     margin: 0;
