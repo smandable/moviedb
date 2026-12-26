@@ -8,6 +8,13 @@ import { Observable, throwError } from 'rxjs';
 import { catchError, tap } from 'rxjs/operators';
 import { environment } from '@env/environment';
 
+/** A name the normalizer took out of a file's cast, and why. */
+export interface CastDrop {
+  text: string;
+  /** 'male': on the male list. 'unknown': after a known name in a release tail, not a known name itself. */
+  reason: 'male' | 'unknown';
+}
+
 export interface NormalizedFile {
   path: string;
   originalFileName: string;
@@ -34,6 +41,8 @@ export interface NormalizedFile {
    */
   volume01Name?: string;
   volume01TakenBy?: string;
+  /** Names the proposed name leaves out of the cast (scan and live preview). */
+  castDropped?: CastDrop[];
 }
 
 export interface RenameResult {
@@ -208,10 +217,10 @@ export class FileService {
     respectUserCasing: boolean,
     keepCastDots: boolean = false,
     volume01Title?: string,
-  ): Observable<{ normalized: string }> {
+  ): Observable<{ normalized: string; castDropped?: CastDrop[] }> {
     const headers = jsonHeaders();
     return this.http
-      .post<{ normalized: string }>(
+      .post<{ normalized: string; castDropped?: CastDrop[] }>(
         this.normalizeNameUrl,
         { name, respectUserCasing, keepCastDots, ...(volume01Title ? { volume01Title } : {}) },
         { headers },

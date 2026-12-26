@@ -6,6 +6,7 @@ import { DbTitleUpdatesModalComponent } from '@modals/db-title-updates-modal/db-
 import { of, Subject, throwError } from 'rxjs';
 import { FileNormalizationModalComponent } from './file-normalization-modal.component';
 import { FileService, NormalizedFile } from '@services/file.service';
+import { SettingsService } from '@services/settings.service';
 
 describe('FileNormalizationModalComponent', () => {
   beforeEach(() => {
@@ -406,6 +407,132 @@ describe('FileNormalizationModalComponent', () => {
       component.onWorkingNameChange(file);
       await vi.advanceTimersByTimeAsync(250);
       expect(file.newFileName).toBe('My Own Name Two.mp4');
+    });
+  });
+
+  describe('names dropped from the cast', () => {
+    // The scan and the live preview report what a proposal leaves out of the
+    // cast (castDropped); the row says so and offers to put it back.
+    const dropped = () => makeFile({
+      originalFileName: 'Faux.Title.Scene.4.Jane.Fauxheart.Wren.Halloway.1080p.mp4',
+      newFileName: 'Faux Title - Scene_4 - Jane Fauxheart.mp4',
+      castDropped: [{ text: 'Wren Halloway', reason: 'unknown' }],
+    });
+    const note = (row = 0) =>
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('.normalize-table tbody tr')[row]
+        .querySelector<HTMLElement>('.cast-dropped-note');
+    const oneLine = (el: HTMLElement | null) => el?.textContent?.replace(/\s+/g, ' ').trim();
+
+    it('says what was dropped and why, with the right link for each', async () => {
+      component.files = [
+        dropped(),
+        makeFile({
+          originalFileName: 'b.mp4',
+          newFileName: 'B - Scene_1 - Jane Fauxheart.mp4',
+          castDropped: [
+            { text: 'Tobin Quarry', reason: 'male' },
+            { text: 'Wren Halloway Zoe', reason: 'unknown' },
+          ],
+        }),
+        makeFile({ originalFileName: 'c.mp4', newFileName: 'C.mp4' }),
+      ];
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      // rows are sorted by the name they will get: B, C, Faux Title
+      expect(oneLine(note(0))).toBe(
+        'Dropped from the cast: Tobin Quarry (listed as male) not male; Wren Halloway Zoe edit',
+      );
+      expect(note(1)).toBeNull();
+      expect(oneLine(note(2))).toBe('Dropped from the cast: Wren Halloway keep');
+    });
+
+    it('keeps a dropped name: into the cast file, then every row that lost a name is previewed again', () => {
+      fixture.detectChanges();
+      const settings = TestBed.inject(SettingsService);
+      const add = vi.spyOn(settings, 'addCastName').mockReturnValue(of({ names: ['Jane Fauxheart', 'Wren Halloway'] }));
+      const preview = vi.spyOn(fileService, 'normalizeName').mockReturnValue(
+        of({ normalized: 'Faux Title - Scene_4 - Jane Fauxheart, Wren Halloway', castDropped: [] }),
+      );
+      const file = dropped();
+      const typedByHand = dropped();
+      const untouched = makeFile({ originalFileName: 'c.mp4', newFileName: 'C.mp4' });
+      component.files = [file, typedByHand, untouched];
+      component.ngOnInit();
+      component.onNewNameChange(typedByHand, 'My Own Name');
+      typedByHand.castDropped = [{ text: 'Wren Halloway', reason: 'unknown' }];
+
+      component.keepDropped(file.castDropped![0]);
+
+      expect(add).toHaveBeenCalledWith('Wren Halloway');
+      expect(component.castNames).toEqual(['Jane Fauxheart', 'Wren Halloway']);
+      // only the row that lost a name and is still the normalizer's
+      expect(preview).toHaveBeenCalledTimes(1);
+      expect(preview).toHaveBeenCalledWith('Faux.Title.Scene.4.Jane.Fauxheart.Wren.Halloway.1080p', false, false);
+      expect(file.newFileName).toBe('Faux Title - Scene_4 - Jane Fauxheart, Wren Halloway.mp4');
+      expect(file.castDropped).toBeUndefined();
+      expect(typedByHand.newFileName).toBe('My Own Name.mp4');
+    });
+
+    it('offers one-click keep for a listed man or a run short enough to be one name', () => {
+      expect(component.canKeepDropped({ text: 'Tobin Quarry Vex', reason: 'male' })).toBe(true);
+      expect(component.canKeepDropped({ text: 'Aria', reason: 'unknown' })).toBe(true);
+      expect(component.canKeepDropped({ text: 'Wren Halloway', reason: 'unknown' })).toBe(true);
+      // three words is usually two performers with no comma between them
+      expect(component.canKeepDropped({ text: 'Wren Halloway Zoe', reason: 'unknown' })).toBe(false);
+    });
+
+    it('says so when the name could not be kept', () => {
+      const settings = TestBed.inject(SettingsService);
+      vi.spyOn(settings, 'addCastName').mockReturnValue(throwError(() => new Error('Not a usable name')));
+      const alertSpy = vi.spyOn(window, 'alert').mockReturnValue(undefined);
+      const preview = vi.spyOn(fileService, 'normalizeName');
+      const file = dropped();
+      component.files = [file];
+
+      component.keepDropped(file.castDropped![0]);
+
+      expect(alertSpy).toHaveBeenCalledWith('Couldn\'t keep “Wren Halloway”: Not a usable name');
+      expect(preview).not.toHaveBeenCalled();
+      expect(file.castDropped!.length).toBe(1);
+    });
+
+    it('puts a longer run back into New Filename for its commas', async () => {
+      const file = makeFile({
+        originalFileName: 'b.mp4',
+        newFileName: 'B - Scene_1 - Jane Fauxheart.mp4',
+        castDropped: [{ text: 'Wren Halloway Zoe', reason: 'unknown' }],
+      });
+      component.files = [file];
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      note()!.querySelector<HTMLElement>('.cast-dropped-edit')!.click();
+      // fake timers: let the scheduled change detection and ngModel's write run
+      await vi.advanceTimersByTimeAsync(50);
+
+      const box = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('.new-name-input')!;
+      expect(file.newFileName).toBe('B - Scene_1 - Jane Fauxheart, Wren Halloway Zoe.mp4');
+      expect(box.value).toBe('B - Scene_1 - Jane Fauxheart, Wren Halloway Zoe');
+      expect(document.activeElement).toBe(box);
+      // the note described the proposal that has just been replaced
+      expect(file.castDropped).toBeUndefined();
+    });
+
+    it('follows the live preview: a typed cast that drops a listed man says so', async () => {
+      fixture.detectChanges();
+      vi.spyOn(fileService, 'normalizeName').mockReturnValue(of({
+        normalized: 'B - Scene_1 - Jane Fauxheart',
+        castDropped: [{ text: 'Tobin Quarry', reason: 'male' }],
+      }));
+      const file = makeFile({ originalFileName: 'B - Scene_1.mp4', newFileName: '', needsNormalization: false });
+      component.files = [file];
+      file.workingBaseName = 'B - Scene_1 - Jane Fauxheart, Tobin Quarry';
+
+      component.onWorkingNameChange(file);
+      await vi.advanceTimersByTimeAsync(250);
+
+      expect(file.castDropped).toEqual([{ text: 'Tobin Quarry', reason: 'male' }]);
     });
   });
 

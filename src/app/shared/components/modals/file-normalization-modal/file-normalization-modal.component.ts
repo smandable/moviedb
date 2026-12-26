@@ -12,10 +12,12 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AutoGrowDirective } from './auto-grow.directive';
 import {
+  CastDrop,
   FileService,
   NormalizedFile,
   RenameResult,
 } from '@services/file.service';
+import { SettingsService } from '@services/settings.service';
 import { endsWithSceneNumber, getBaseTitle } from '@helpers/title';
 import { TitleRename } from '@services/title-update.service';
 import { DbTitleUpdatesModalComponent } from '@modals/db-title-updates-modal/db-title-updates-modal.component';
@@ -209,6 +211,7 @@ export class FileNormalizationModalComponent implements OnInit, OnDestroy {
     private cdr: ChangeDetectorRef,
     private host: ElementRef<HTMLElement>,
     private modalService: NgbModal,
+    private settingsService: SettingsService,
   ) {}
 
   /**
@@ -324,7 +327,7 @@ export class FileNormalizationModalComponent implements OnInit, OnDestroy {
         ...(file.volume01Title ? [file.volume01Title] : []),
       )
       .subscribe({
-      next: ({ normalized }) => {
+      next: ({ normalized, castDropped }) => {
         // Ignore stale responses if the user kept typing.
         if ((file.workingBaseName ?? originalBase).trim() !== workingBase) {
           return;
@@ -333,6 +336,7 @@ export class FileNormalizationModalComponent implements OnInit, OnDestroy {
         if (this.manualNewNames.has(file)) {
           return;
         }
+        file.castDropped = castDropped?.length ? castDropped : undefined;
 
         const targetBase = normalized;
         const workingFull = file.fileExtension
@@ -442,6 +446,50 @@ export class FileNormalizationModalComponent implements OnInit, OnDestroy {
     const typed = this.fullNameFromTyped(file, text ?? '');
     file.newFileName = typed === file.originalFileName ? '' : typed;
     file.needsNormalization = !!file.newFileName;
+    // The note described the normalizer's proposal, not this name.
+    file.castDropped = undefined;
+  }
+
+  /**
+   * One click can keep a dropped name when it is a listed man ("not male")
+   * or short enough to be one performer. A longer run is usually two names
+   * with no comma between them, and storing it whole would teach the cast
+   * file a name that does not exist — that one is edited instead.
+   */
+  canKeepDropped(drop: CastDrop): boolean {
+    return drop.reason === 'male' || drop.text.trim().split(/\s+/).length <= 2;
+  }
+
+  /**
+   * Keep a name the normalizer dropped from a cast: it goes into the cast
+   * file (which also takes it off the male list), and every row that lost a
+   * name is asked for its proposal again — the same performer is often
+   * dropped from several scenes of a batch.
+   */
+  keepDropped(drop: CastDrop): void {
+    this.settingsService.addCastName(drop.text).subscribe({
+      next: ({ names }) => {
+        this.setCastVocabulary(names ?? this.castNames);
+        this.files
+          .filter((f) => f.castDropped?.length && !this.manualNewNames.has(f))
+          .forEach((f) => this.recomputePreview(f));
+        this.refreshView();
+      },
+      error: (err: Error) => {
+        alert(`Couldn't keep “${drop.text}”: ${err.message}`);
+      },
+    });
+  }
+
+  /**
+   * Put a dropped run back for editing: the proposed name with the run on
+   * the end goes into the row's New Filename box, focused, so the commas can
+   * be typed. The rename then stores the names like any typed cast.
+   */
+  editDropped(file: NormalizedFile, drop: CastDrop, box: HTMLInputElement): void {
+    const base = this.stripExtension(file.newFileName || file.originalFileName);
+    this.onNewNameChange(file, `${base}, ${drop.text}`);
+    box.focus();
   }
 
   /**
@@ -982,18 +1030,22 @@ export class FileNormalizationModalComponent implements OnInit, OnDestroy {
     return 0;
   }
 
+  private setCastVocabulary(names: string[]): void {
+    this.castNames = names;
+    this.castNameSet = new Set(this.castNames.map((n) => n.toLowerCase()));
+    this.castNamesSorted = [...this.castNameSet].sort();
+    this.castNameMaxWords = this.castNames.reduce(
+      (max, n) => Math.max(max, n.split(' ').length),
+      2,
+    );
+  }
+
   /** Pull the autocomplete vocabulary, and feed newly-used names back into it. */
   private loadCastNames(add?: string[]): void {
     const harvestFrom = this.harvestDirectoryCastNames ? this.directory : undefined;
     this.fileService.getCastNames(harvestFrom, add).subscribe({
       next: ({ names }) => {
-        this.castNames = names ?? [];
-        this.castNameSet = new Set(this.castNames.map((n) => n.toLowerCase()));
-        this.castNamesSorted = [...this.castNameSet].sort();
-        this.castNameMaxWords = this.castNames.reduce(
-          (max, n) => Math.max(max, n.split(' ').length),
-          2,
-        );
+        this.setCastVocabulary(names ?? []);
         this.refreshView();
       },
       error: () => {
@@ -1118,6 +1170,7 @@ export class FileNormalizationModalComponent implements OnInit, OnDestroy {
         // The scan's "# 01 is taken" note described the old name.
         file.volume01Name = undefined;
         file.volume01TakenBy = undefined;
+        file.castDropped = undefined;
         if (result.movedTo) {
           // Needs-cast staging: the server moved the renamed file up a
           // level, so any later rename of this row must target its new home.

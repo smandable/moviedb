@@ -1609,5 +1609,52 @@ check('a glued "#3" is never numbered again',
     moviedb_insert_volume_01('Faux Movie #3'),
     'Faux Movie #3');
 
+// --- what was dropped from a cast is reported (moviedb_cast_drops) --------
+// The rename modal says which names a proposal leaves out. Recording only:
+// the functions return exactly what they did before.
+echo "\nmoviedb_cast_drops (what a proposal leaves out of the cast):\n";
+$dropsOf = function (callable $run): array {
+    moviedb_cast_drops(null, '', true);
+    $run();
+    return moviedb_cast_drops();
+};
+check('a listed man is reported, in the words the name had',
+    $dropsOf(fn() => dropMaleCastNames('Movie - Scene_2 - john fauxman, Jane Fauxheart', $men)),
+    [['text' => 'john fauxman', 'reason' => 'male']]);
+check('every listed man in the cast is reported',
+    $dropsOf(fn() => dropMaleCastNames('Movie - Scene_4 - John Fauxman Nat Fauxman', $men)),
+    [['text' => 'John Fauxman', 'reason' => 'male'], ['text' => 'Nat Fauxman', 'reason' => 'male']]);
+check('nothing is reported when no listed man is in the cast',
+    $dropsOf(fn() => dropMaleCastNames('Movie - Scene_1 - Fauxlon Fauxheart', $men)),
+    []);
+check('an unknown name after a known one is reported',
+    $dropsOf(fn() => dropCastJunkTail('Movie - Scene_1 - Jane Fauxheart Newbie Person', $vocab)),
+    [['text' => 'Newbie Person', 'reason' => 'unknown']]);
+check('runs either side of a rescued name are reported apart, connectors trimmed',
+    $dropsOf(fn() => dropCastJunkTail('Movie - Scene_1 - Jane Fauxheart Busty Teen With Kira Mock Tries It', $vocab)),
+    [['text' => 'Busty Teen', 'reason' => 'unknown'], ['text' => 'Tries It', 'reason' => 'unknown']]);
+check('a lone connector is not a dropped name',
+    $dropsOf(fn() => dropCastJunkTail('Movie - Scene_1 - Jane Fauxheart With Kira Mock', $vocab)),
+    []);
+check('the date and frame size behind a cast are not reported',
+    $dropsOf(fn() => dropCastJunkTail('Movie - Scene_1 - Jane Fauxheart Newbie Person 2022 10 05 1920x1080', $vocab)),
+    [['text' => 'Newbie Person', 'reason' => 'unknown']]);
+check('later comma parts cut as junk are reported too',
+    $dropsOf(fn() => dropCastJunkTail('Movie - Scene_1 - Jane Fauxheart Gf Bends Over Car, Does Anal', $vocab)),
+    [['text' => 'Gf Bends Over Car', 'reason' => 'unknown'], ['text' => 'Does Anal', 'reason' => 'unknown']]);
+check('nothing is reported when the tail is left alone (no known name leads it)',
+    $dropsOf(fn() => dropCastJunkTail('Movie - Scene_1 - Busty Teen Tries Anal', $vocab)),
+    []);
+check('... or when every part is a known name',
+    $dropsOf(fn() => dropCastJunkTail('Movie - Scene_1 - Jane Fauxheart, Kira Mock', $vocab)),
+    []);
+check('each normalizeFileBaseName call starts a new list',
+    (function () use ($men) {
+        dropMaleCastNames('Movie - Scene_2 - John Fauxman, Jane Fauxheart', $men);
+        normalizeFileBaseName('Plain Faux Title');
+        return moviedb_cast_drops();
+    })(),
+    []);
+
 echo "\n$checks checks, $failures failure(s)\n";
 exit($failures === 0 ? 0 : 1);

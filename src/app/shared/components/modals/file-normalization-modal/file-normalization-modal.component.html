@@ -101,6 +101,7 @@
                  pending. Typing here sets it by hand (onNewNameChange) -->
             <td class="working-name-cell">
               <input
+                #newNameBox
                 type="text"
                 class="form-control form-control-sm name-line-input new-name-input"
                 [ngModel]="newNameInputValue(file)"
@@ -118,6 +119,9 @@
                 File name too long — over the {{ maxFileNameLength }}-character
                 limit by {{ newNameLength(file) - maxFileNameLength }}.
               </div>
+              <ng-container
+                *ngTemplateOutlet="droppedNote; context: { $implicit: file, box: newNameBox }"
+              ></ng-container>
               <div *ngIf="volume01Note(file) as note" class="text-warning-emphasis small volume01-note">
                 {{ note }}
               </div>
@@ -250,6 +254,9 @@
                 File name too long — over the {{ maxFileNameLength }}-character
                 limit by {{ newNameLength(file) - maxFileNameLength }}.
               </div>
+              <ng-container
+                *ngTemplateOutlet="droppedNote; context: { $implicit: file, box: null }"
+              ></ng-container>
               <div *ngIf="volume01Note(file) as note" class="text-warning-emphasis small volume01-note">
                 {{ note }}
               </div>
@@ -316,3 +323,35 @@
     Close
   </button>
 </div>
+
+<!-- Names the proposed name leaves out of the cast: nothing vanishes without
+     a word. A listed man or a one-performer run is kept in one click; a
+     longer run goes back into the New Filename box for its commas -->
+<ng-template #droppedNote let-file let-box="box">
+  <div *ngIf="file.castDropped?.length" class="small text-muted cast-dropped-note">
+    Dropped from the cast:
+    <ng-container *ngFor="let drop of file.castDropped; let last = last">
+      <span class="cast-dropped-name">{{ drop.text }}</span>
+      <ng-container *ngIf="drop.reason === 'male'"> (listed as male)</ng-container
+      >&ngsp;<a
+        *ngIf="canKeepDropped(drop)"
+        href="#"
+        class="cast-dropped-keep"
+        [title]="
+          drop.reason === 'male'
+            ? 'Not a man: take “' + drop.text + '” off the male list and add it to the cast names'
+            : 'Add “' + drop.text + '” to the cast names, so it stays in the cast'
+        "
+        (click)="$event.preventDefault(); keepDropped(drop)"
+        >{{ drop.reason === "male" ? "not male" : "keep" }}</a
+      ><a
+        *ngIf="!canKeepDropped(drop) && box"
+        href="#"
+        class="cast-dropped-edit"
+        title="More than one name? Put it back in the New Filename box to add the commas"
+        (click)="$event.preventDefault(); editDropped(file, drop, box)"
+        >edit</a
+      ><ng-container *ngIf="!last">; </ng-container>
+    </ng-container>
+  </div>
+</ng-template>

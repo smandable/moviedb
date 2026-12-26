@@ -44,9 +44,55 @@ if (!function_exists('stripTitleVariantSuffixes')) {
     }
 }
 
+if (!function_exists('moviedb_cast_drops')) {
+    /**
+     * What the last normalizeFileBaseName() call took OUT of the cast after
+     * "Scene_N - ", so the rename modal can say so instead of a performer
+     * vanishing without a word: a list of ['text' => words as they stood,
+     * 'reason' => 'male' (on the male list, dropMaleCastNames) or 'unknown'
+     * (after a recognized name in a dotted release tail and not a store name
+     * itself, dropCastJunkTail)]. Read it right after the call; the next
+     * call starts a new list. Recording only: it never changes a name.
+     *
+     * Kept out of an 'unknown' entry: words with no letters and frame sizes
+     * (the date and resolution a release name carries behind its cast), and
+     * a connector left at either end ("With", "and"). An entry with nothing
+     * left is not recorded.
+     */
+    function moviedb_cast_drops(?string $text = null, string $reason = '', bool $reset = false): array
+    {
+        static $drops = [];
+        if ($reset) {
+            $drops = [];
+        }
+        if ($text !== null) {
+            $words = preg_split('/\s+/u', str_replace(MOVIEDB_DOT_MARKER, '.', $text), -1, PREG_SPLIT_NO_EMPTY);
+            if ($reason !== 'male') {
+                $words = array_values(array_filter(
+                    $words,
+                    fn($w) => preg_match('/\p{L}/u', $w) && !preg_match('/^\d+[xp]\d*$/i', $w)
+                ));
+                $connector = '/^(?:with|and|&|feat|featuring|ft)$/i';
+                while ($words && preg_match($connector, $words[0])) {
+                    array_shift($words);
+                }
+                while ($words && preg_match($connector, end($words))) {
+                    array_pop($words);
+                }
+            }
+            if ($words) {
+                $drops[] = ['text' => implode(' ', $words), 'reason' => $reason];
+            }
+        }
+        return $drops;
+    }
+}
+
 if (!function_exists('normalizeFileBaseName')) {
     function normalizeFileBaseName(string $base, bool $respectUserCasing = false, bool $keepCastDots = false): string
     {
+        moviedb_cast_drops(null, '', true);
+
         // Decided before basicFunctions sweeps the dots away: a release-style
         // dotted cast tail is the only shape dropCastJunkTail may touch, so
         // typed cast input can never be truncated mid-keystroke.
@@ -423,8 +469,9 @@ if (!defined('MOVIEDB_NORMALIZE_SCAN_MAX_DEPTH')) {
 if (!function_exists('moviedb_scan_names_to_normalize')) {
     /**
      * The rename modal's file list for one directory: each regular file in it
-     * with its normalized name, "path" being the file's own folder. Dot-files
-     * are skipped. $onlyExtensions (lowercase) narrows the list to those file
+     * with its normalized name, "path" being the file's own folder, plus
+     * "castDropped" when normalizing took names out of its cast
+     * (moviedb_cast_drops). Dot-files are skipped. $onlyExtensions (lowercase) narrows the list to those file
      * types — the Settings page passes the video extensions, because a
      * library folder can also hold scripts and notes ("convert_to_mp4.php")
      * that normalizing would mangle. Returns null when the directory can't be
@@ -470,9 +517,10 @@ if (!function_exists('moviedb_scan_names_to_normalize')) {
             }
             $originalBase   = pathinfo($fileName, PATHINFO_FILENAME);
             $normalizedBase = normalizeFileBaseName($originalBase);
+            $castDropped = moviedb_cast_drops();
             $needsNormalization = ($originalBase !== $normalizedBase);
 
-            $rows[] = [
+            $rows[] = ($castDropped ? ['castDropped' => $castDropped] : []) + [
                 'path'                => $directory,
                 'originalFileName'    => $fileName,
                 // Only send newFileName when we actually want to rename
@@ -1406,6 +1454,7 @@ if (!function_exists('dropMaleCastNames')) {
                     }
                 }
                 if ($hit) {
+                    moviedb_cast_drops(implode(' ', array_slice($words, $i, $hit)), 'male');
                     $i += $hit;
                     $partDropped = true;
                     continue;
@@ -1587,19 +1636,29 @@ if (!function_exists('moviedb_rescue_cast_names')) {
      * Scan $words from $i for 2+-word store names, skipping anything
      * unrecognized. Used by dropCastJunkTail once junk has started, so a
      * name buried in the junk survives ("With Kimmy Fabel" keeps her).
+     * $skipped comes back as the runs of words it passed over, in order.
      */
-    function moviedb_rescue_cast_names(array $words, int $i, array $fullNames, array $dotRestore): array
+    function moviedb_rescue_cast_names(array $words, int $i, array $fullNames, array $dotRestore, ?array &$skipped = null): array
     {
         $names = [];
+        $skipped = [];
+        $run = [];
         $n = count($words);
         while ($i < $n) {
             $hit = moviedb_match_cast_name_at($words, $i, $fullNames, $dotRestore);
             if ($hit === null) {
-                $i++;
+                $run[] = $words[$i++];
                 continue;
+            }
+            if ($run) {
+                $skipped[] = implode(' ', $run);
+                $run = [];
             }
             $names[] = $hit[1];
             $i += $hit[0];
+        }
+        if ($run) {
+            $skipped[] = implode(' ', $run);
         }
         return $names;
     }
@@ -1645,14 +1704,16 @@ if (!function_exists('dropCastJunkTail')) {
         }
 
         $kept = [];
+        $droppedRuns = [];
         $sawJunk = false;
         foreach ($parts as $idx => $part) {
             $words = explode(' ', $part);
             if ($sawJunk) {
                 // Junk has started: the part survives only via its names.
-                foreach (moviedb_rescue_cast_names($words, 0, $fullNames, $dotRestore) as $name) {
+                foreach (moviedb_rescue_cast_names($words, 0, $fullNames, $dotRestore, $skipped) as $name) {
                     $kept[] = $name;
                 }
+                array_push($droppedRuns, ...$skipped);
                 continue;
             }
             // Fully store-recognized (mononyms allowed here — the whole part
@@ -1683,14 +1744,19 @@ if (!function_exists('dropCastJunkTail')) {
             // Names, then junk: keep the names, rescue any store name buried
             // later in the part, drop the rest.
             $sawJunk = true;
-            foreach (moviedb_rescue_cast_names($words, $i, $fullNames, $dotRestore) as $name) {
+            foreach (moviedb_rescue_cast_names($words, $i, $fullNames, $dotRestore, $skipped) as $name) {
                 $names[] = $name;
             }
+            array_push($droppedRuns, ...$skipped);
             $kept[] = implode(', ', $names);
         }
 
         if (!$sawJunk) {
             return $fileName;
+        }
+        // For the rename modal: say what was cut (moviedb_cast_drops).
+        foreach ($droppedRuns as $run) {
+            moviedb_cast_drops($run, 'unknown');
         }
         return $before . implode(', ', $kept);
     }

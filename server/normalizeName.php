@@ -25,6 +25,9 @@ if (function_exists('mb_substr') && mb_strlen($name) > 1000) {
 }
 
 $normalized = normalizeFileBaseName($name, $respectUserCasing, $keepCastDots);
+// What that took out of the cast (a listed man, or words after a known name
+// in a release tail), so the modal can say so and offer to keep it.
+$castDropped = moviedb_cast_drops();
 
 // The scan proposed "# 01" for this row (moviedb_propose_volume_01): keep
 // the number through the preview while the title is still that one.
@@ -33,4 +36,4 @@ if ($volume01Title !== '') {
     $normalized = moviedb_apply_volume_01($normalized, $volume01Title);
 }
 
-echo json_encode(['normalized' => $normalized]);
+echo json_encode(['normalized' => $normalized, 'castDropped' => $castDropped]);
